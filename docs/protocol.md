@@ -88,12 +88,14 @@ with `choose` its item is taken, without it the items come back as `menu: [{ ite
 **The person wins.** Before every event, press and change of an action a driver asks again: was the request taken back, is
 the screen locked, does someone use the app now? Then it stops there, what it pressed comes up, a menu it opened closes, and
 the request fails; text says how many characters are `typed`. Text also stops where the focus leaves its field. What a
-request read or saw is not told once the screen is locked, however late.
+request read or saw is not told once the screen is locked, however late. (pi-phone's fork, Windows from
+`driver-windows-v2-pp.1`: `apps`, `tree` and `screenshot` still answer while the screen is locked, marked `locked: true`,
+in a refusal too; Windows may give no picture of a window then.)
 
 | Failure | Means |
 | --- | --- |
 | `no_desktop` | nobody is signed in at the computer's screen, or not the user the connection signs in as; the message says which |
-| `locked` | the screen is locked: only `status`, `permissions` and `ping` answer |
+| `locked` | the screen is locked: only `status`, `permissions` and `ping` answer (pi-phone's fork on Windows: `apps`, `tree` and `screenshot` too, marked `locked: true`) |
 | `not_permitted` | a permission is missing (`permission`, `holder`) |
 | `no_app`, `no_window`, `no_match`, `gone` | not there (any more) |
 | `ambiguous` | several elements fit (`candidates`) |

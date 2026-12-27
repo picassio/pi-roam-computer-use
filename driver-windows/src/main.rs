@@ -271,13 +271,14 @@ impl Desk {
 			if !turn::begin(id) {
 				continue;
 			}
+			let shown = system::desktop_shown();
 			let answer = answer(id, &request, &mut reader, &self.output, &self.views);
 			// What was read for nobody is not sent either.
 			let answer = answer.and_then(|answer| turn::go_on().map(|()| answer));
-			let answer = if needs_desktop(&request) {
-				unless_locked(answer)
-			} else {
-				answer
+			let answer = match while_locked(&request.r#do) {
+				WhileLocked::Refused => unless_locked(answer),
+				WhileLocked::Read => marked(answer, !(shown && system::desktop_shown())),
+				WhileLocked::Answered => answer,
 			};
 			if !turn::end() {
 				return;
@@ -299,13 +300,50 @@ fn unless_locked(answer: Result<Answer, Failure>) -> Result<Answer, Failure> {
 	answer
 }
 
-fn needs_desktop(request: &Request) -> bool {
-	!matches!(request.r#do.as_str(), "status" | "permissions" | "ping")
+/// What a request gets while the screen does not show the person's desktop: it is locked, or shows a prompt for an
+/// administrator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WhileLocked {
+	/// Its answer, as always: it says nothing of the screen.
+	Answered,
+	/// Its answer, marked `locked: true`: it only reads what the apps hold (pi-phone's fork; upstream refuses it). Windows
+	/// may give no picture of a window then.
+	Read,
+	/// Refused with `locked`: it would act on the computer.
+	Refused,
+}
+
+fn while_locked(asked: &str) -> WhileLocked {
+	match asked {
+		"status" | "permissions" | "ping" => WhileLocked::Answered,
+		"apps" | "tree" | "screenshot" => WhileLocked::Read,
+		_ => WhileLocked::Refused,
+	}
+}
+
+/// Whether a request is refused while the screen does not show the person's desktop.
+fn refused_while_locked(asked: &str) -> bool {
+	while_locked(asked) == WhileLocked::Refused
+}
+
+/// What was read, its refusal too, marked `locked: true` where the screen did not show the person's desktop meanwhile.
+fn marked(answer: Result<Answer, Failure>, locked: bool) -> Result<Answer, Failure> {
+	if !locked {
+		return answer;
+	}
+	let mark = || wire::fields(serde_json::json!({ "locked": true }));
+	match answer {
+		Ok(mut answer) => {
+			answer.fields.append(&mut mark());
+			Ok(answer)
+		}
+		Err(failure) => Err(failure.with(mark())),
+	}
 }
 
 /// Answers a request: what it did or found.
 fn answer(id: u32, request: &Request, reader: &mut Reader, output: &Output, views: &Views) -> Result<Answer, Failure> {
-	if needs_desktop(request) {
+	if refused_while_locked(&request.r#do) {
 		system::need_desktop()?;
 	}
 	match request.r#do.as_str() {
@@ -338,5 +376,43 @@ mod tests {
 		assert!(!is_silent(&wait, Duration::from_secs(60)));
 		let (_heard, wait) = mpsc::channel();
 		assert!(is_silent(&wait, Duration::from_millis(1)));
+	}
+
+	// pi-phone's fork (PP-690): a locked screen still lets apps, elements and window pictures be read; what would act on
+	// the computer stays refused.
+	#[test]
+	fn a_locked_screen_is_still_read_but_not_acted_on() {
+		for asked in ["apps", "tree", "screenshot", "status", "permissions", "ping"] {
+			assert!(!refused_while_locked(asked), "{asked} is refused while locked");
+		}
+		for asked in [
+			"press",
+			"type",
+			"key",
+			"click",
+			"scroll",
+			"close_menu",
+			"view",
+			"anything else",
+		] {
+			assert!(refused_while_locked(asked), "{asked} is answered while locked");
+		}
+		assert_eq!(while_locked("tree"), WhileLocked::Read);
+		assert_eq!(while_locked("status"), WhileLocked::Answered);
+	}
+
+	#[test]
+	fn what_was_read_while_locked_says_so() {
+		let read = || Ok(Answer::from(wire::fields(serde_json::json!({ "elements": [] }))));
+		let fields = |answer: Result<Answer, Failure>| answer.map(|answer| answer.fields).unwrap();
+		assert_eq!(
+			fields(marked(read(), true)).get("locked"),
+			Some(&serde_json::json!(true))
+		);
+		assert_eq!(fields(marked(read(), false)).get("locked"), None);
+		let refused = marked(Err(failure("failed", "Windows gave no picture of this window")), true);
+		let refused = refused.err().unwrap().fields();
+		assert_eq!(refused.get("locked"), Some(&serde_json::json!(true)));
+		assert_eq!(refused.get("code"), Some(&serde_json::json!("failed")));
 	}
 }
