@@ -274,7 +274,7 @@ impl Desk {
 			let answer = answer(id, &request, &mut reader, &self.output, &self.views);
 			// What was read for nobody is not sent either.
 			let answer = answer.and_then(|answer| turn::go_on().map(|()| answer));
-			let answer = if needs_desktop(&request) {
+			let answer = if refused_while_locked(&request.r#do) {
 				unless_locked(answer)
 			} else {
 				answer
@@ -299,13 +299,14 @@ fn unless_locked(answer: Result<Answer, Failure>) -> Result<Answer, Failure> {
 	answer
 }
 
-fn needs_desktop(request: &Request) -> bool {
-	!matches!(request.r#do.as_str(), "status" | "permissions" | "ping")
+/// Whether a request is refused while the screen does not show the person's desktop.
+fn refused_while_locked(asked: &str) -> bool {
+	!matches!(asked, "status" | "permissions" | "ping")
 }
 
 /// Answers a request: what it did or found.
 fn answer(id: u32, request: &Request, reader: &mut Reader, output: &Output, views: &Views) -> Result<Answer, Failure> {
-	if needs_desktop(request) {
+	if refused_while_locked(&request.r#do) {
 		system::need_desktop()?;
 	}
 	match request.r#do.as_str() {
@@ -338,5 +339,26 @@ mod tests {
 		assert!(!is_silent(&wait, Duration::from_secs(60)));
 		let (_heard, wait) = mpsc::channel();
 		assert!(is_silent(&wait, Duration::from_millis(1)));
+	}
+
+	// pi-phone's fork (PP-690): a locked screen still lets apps, elements and window pictures be read; what would act on
+	// the computer stays refused.
+	#[test]
+	fn a_locked_screen_is_still_read_but_not_acted_on() {
+		for asked in ["apps", "tree", "screenshot", "status", "permissions", "ping"] {
+			assert!(!refused_while_locked(asked), "{asked} is refused while locked");
+		}
+		for asked in [
+			"press",
+			"type",
+			"key",
+			"click",
+			"scroll",
+			"close_menu",
+			"view",
+			"anything else",
+		] {
+			assert!(refused_while_locked(asked), "{asked} is answered while locked");
+		}
 	}
 }
