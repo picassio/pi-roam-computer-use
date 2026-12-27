@@ -16,7 +16,9 @@ Each line: what, the pull request and its commits, why, and whether it went upst
 | Windows reads while locked: `apps`, `tree`, `screenshot` answer marked `locked: true` (in a refusal too); `press`, `type`, `key`, `click`, `scroll`, `close_menu`, `view` stay refused with `locked` | #1: `9de7f43` (the test, failing on upstream), `1d06d6d` (the change, `driver-windows-v2-pp.1`) | pi-phone's owner decided on 2026-12-27 that a locked computer can still be read, and then unlocked with Chrome Remote Desktop; upstream refuses all but `status`, `permissions`, `ping` on purpose | Not sent: a choice of pi-phone's, against upstream's design |
 | macOS driver version `driver-v7-pp.1` | #1: `c7114a8` | Our build of upstream's driver-v7; the release check wants the hello to say the tag | Not for upstream |
 | macOS jobs on `macos-15-intel` | #2: `1a7bca8` | GitHub gave this fork no `macos-15` (arm64) runner on 2026-12-27 ("capacity constraints", twice cancelled after 15 min); the build makes arm64 and x86_64 code either way | Not for upstream |
-| This file, release notes naming the upstream tag, the weekly upstream check | #3, #4, #5 | Keeping track of upstream | Not for upstream |
+| This file (was FORK.md) | #3: `eaa65d7` | Our patches and how to take upstream, in one place | Not for upstream |
+| Release notes name the upstream tag (the tag without `-pp.<n>`), its commit and the fork's commit | #4: `d4be955` | Each release says what of upstream it is | Not for upstream |
+| Weekly upstream check (`.github/workflows/pi-phone-upstream.yml`): one issue "Sync upstream" | #5: `7f673eb` | To hear of upstream's changes; it never merges. Tried by hand on 2026-12-27: nothing new on `main`; from an old commit (`as_of`) it opened issue #6 and updated it on a second run | Not for upstream |
 
 `git log --no-merges upstream/main..main` lists every commit of ours.
 
