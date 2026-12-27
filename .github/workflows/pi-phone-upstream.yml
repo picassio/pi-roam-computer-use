@@ -1,0 +1,98 @@
+# pi-phone's fork (PI-PHONE.md): once a week, or by hand, whether badlogic/pi-roam-computer-use has commits or driver tags
+# this fork has not taken. If so, one open issue "Sync upstream" lists them: opened, or its text replaced. It never merges.
+name: Upstream check
+
+on:
+  schedule:
+    # Mondays, 02:17 UTC.
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print what the issue would say
+        type: boolean
+        default: false
+      as_of:
+        description: Compare from this commit of the fork instead of main (to try the check)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Upstream's new commits and driver tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare with upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          AS_OF: ${{ inputs.as_of }}
+        run: |
+          if [ -n "$AS_OF" ]; then git checkout --quiet --detach "$AS_OF"; fi
+          set -euo pipefail
+          # Upstream's main and tags, apart from the fork's own tags (the fork was made with copies of upstream's old ones).
+          git remote add upstream https://github.com/badlogic/pi-roam-computer-use.git
+          git fetch --quiet --no-tags upstream '+refs/heads/main:refs/remotes/upstream/main' '+refs/tags/*:refs/upstream-tags/*'
+          head=$(git rev-parse upstream/main)
+          body=$(mktemp)
+          found=0
+          commits=$(git log --no-merges --format='- [`%h`](https://github.com/badlogic/pi-roam-computer-use/commit/%H) %s (%ad)' --date=short HEAD..upstream/main)
+          if [ -n "$commits" ]; then
+            found=1
+            count=$(printf '%s\n' "$commits" | wc -l)
+            {
+              echo "## Upstream commits not merged here ($count)"
+              echo
+              printf '%s\n' "$commits" | head -n 100
+              [ "$count" -le 100 ] || echo "- … and $((count - 100)) more"
+              echo
+            } >> "$body"
+          fi
+          # The newest driver tag of each kind upstream (older ones may lie off its main): not merged here yet, or merged but
+          # not yet released here as <tag>-pp.<n>.
+          unmerged=""
+          unreleased=""
+          for kind in driver-windows-v driver-v driver-linux-v; do
+            tag=$(git for-each-ref --format='%(refname:lstrip=2)' "refs/upstream-tags/$kind[0-9]*" | sort -V | tail -n 1)
+            [ -n "$tag" ] || continue
+            if ! git merge-base --is-ancestor "refs/upstream-tags/$tag" HEAD; then
+              unmerged="$unmerged- \`$tag\` ($(git rev-parse --short "refs/upstream-tags/$tag"))"$'\n'
+            elif [ -z "$(git tag --list "$tag-pp.*")" ]; then
+              unreleased="$unreleased- \`$tag\`: no \`$tag-pp.<n>\` here yet"$'\n'
+            fi
+          done
+          if [ -n "$unmerged" ]; then
+            found=1
+            printf '## Upstream driver tags not merged here\n\n%s\n' "$unmerged" >> "$body"
+          fi
+          if [ -n "$unreleased" ]; then
+            found=1
+            printf '## Merged, not released here\n\n%s\n' "$unreleased" >> "$body"
+          fi
+          if [ "$found" = 0 ]; then
+            echo "Nothing new upstream: main $head is merged, and every newest driver tag is released here."
+            exit 0
+          fi
+          {
+            echo "Upstream main: [\`${head:0:7}\`](https://github.com/badlogic/pi-roam-computer-use/commit/$head), checked $(date -u +%Y-%m-%d)."
+            echo
+            echo "Take it as PI-PHONE.md says: merge \`upstream/main\` in a pull request (or Sync fork), raise the driver versions, tag, and pin the new SHA-256 in pi-phone. Nothing is merged by this check."
+          } >> "$body"
+          cat "$body"
+          if [ "$DRY_RUN" = 1 ]; then exit 0; fi
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "Sync upstream"' --json number,title --jq '[.[] | select(.title == "Sync upstream")][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+            echo "Updated issue #$number"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Sync upstream" --body-file "$body"
+          fi
