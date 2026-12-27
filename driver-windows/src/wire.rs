@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 pub const PROTOCOL: u32 = 2;
 
 /// The driver's version, the tag of its release: a new one for every change of the driver.
-pub const DRIVER: &str = "driver-windows-v2";
+pub const DRIVER: &str = "driver-windows-v2-pp.1";
 
 /// The kinds of messages.
 pub mod kind {
