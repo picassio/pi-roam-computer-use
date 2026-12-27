@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # pi-phone's fork: by hand, also to build the macOS driver (below).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -83,9 +85,11 @@ jobs:
   driver:
     name: The macOS driver builds
     needs: changes
-    if: needs.changes.outputs.macos == 'true'
-    # pi-phone's fork: an Intel Mac; GitHub had no macOS arm64 runner for this repository (PI-PHONE.md). The build makes both
-    # kinds of Mac's code either way.
+    # pi-phone's fork: only when run by hand (Actions > CI > Run workflow), and never holding up a pull request: GitHub's
+    # macOS runners may come late or not at all for this fork, and pi-phone has no Mac to run the driver on yet
+    # (PI-PHONE.md). An Intel Mac: GitHub gave no arm64 one; the build makes both kinds of Mac's code either way.
+    if: github.event_name == 'workflow_dispatch'
+    continue-on-error: true
     runs-on: macos-15-intel
     timeout-minutes: 20
     concurrency:

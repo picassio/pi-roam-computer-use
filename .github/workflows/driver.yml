@@ -15,7 +15,9 @@ jobs:
   build:
     name: Build and check
     # pi-phone's fork: an Intel Mac; GitHub had no macOS arm64 runner for this repository (PI-PHONE.md). The build makes both
-    # kinds of Mac's code either way.
+    # kinds of Mac's code either way. Only a macOS tag (driver-v*) starts it, and a runner that never comes fails no other
+    # workflow: nothing is published then.
+    continue-on-error: true
     runs-on: macos-15-intel
     timeout-minutes: 20
     outputs:
