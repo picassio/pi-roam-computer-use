@@ -68,8 +68,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA256: ${{ needs.build.outputs.sha256 }}
+        # pi-phone's fork: the notes name the upstream tag it is built from (the tag without -pp.<n>) and its commit.
         run: |
+          upstream="${GITHUB_REF_NAME%-pp.*}"
+          if [ "$upstream" = "$GITHUB_REF_NAME" ]; then
+            from="pi-phone's own driver: no upstream tag."
+          else
+            commit=$(gh api "repos/badlogic/pi-roam-computer-use/commits/$upstream" --jq .sha) || { echo "badlogic/pi-roam-computer-use has no tag $upstream" >&2; exit 1; }
+            from="Built from upstream $upstream (badlogic/pi-roam-computer-use@$commit) with pi-phone's patches (PI-PHONE.md)."
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "The macOS driver, $GITHUB_REF_NAME" \
-            --notes "What the plugin downloads by itself; not a release of the plugin. SHA-256: $SHA256" \
+            --notes "$from Fork commit $GITHUB_SHA. What pi-phone's cu-driver machine tool downloads; not a release of the plugin. SHA-256: $SHA256" \
             computer-use-driver-macos computer-use-driver-macos.sha256
