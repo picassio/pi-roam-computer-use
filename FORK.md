@@ -10,7 +10,9 @@ does not run the plugin: it runs the drivers, as a machine tool (`cu-driver`) pi
   locked or shows a prompt for an administrator, marked `locked: true`, in a refusal too. `press`, `type`, `key`, `click`,
   `scroll`, `close_menu` and `view` stay refused with `locked`. The owner's decision of 2026-12-27; upstream refuses
   everything but `status`, `permissions` and `ping`.
-- **macOS** (`driver-v7-pp.1`): upstream's driver-v7, built here; only its version differs.
+- **macOS** (`driver-v7-pp.1`): upstream's driver-v7, built here; only its version differs. It builds and is checked on
+  `macos-15-intel`: GitHub did not give this repository a `macos-15` (arm64) runner on 2026-12-27 ("not acquired ...
+  capacity constraints", twice). The build makes the arm64 and x86_64 code either way (`scripts/build-driver.sh`).
 - **Linux**: no driver yet. PP-693 adds `driver-linux` (Rust, AT-SPI and X11) on the same protocol, with its workflow and
   `driver-linux-v<n>` tags.
 

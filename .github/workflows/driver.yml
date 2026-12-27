@@ -14,7 +14,9 @@ permissions:
 jobs:
   build:
     name: Build and check
-    runs-on: macos-15
+    # pi-phone's fork: an Intel Mac; GitHub had no macOS arm64 runner for this repository (FORK.md). The build makes both
+    # kinds of Mac's code either way.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     outputs:
       sha256: ${{ steps.hash.outputs.sha256 }}
