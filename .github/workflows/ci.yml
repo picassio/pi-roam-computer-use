@@ -84,7 +84,7 @@ jobs:
     name: The macOS driver builds
     needs: changes
     if: needs.changes.outputs.macos == 'true'
-    # pi-phone's fork: an Intel Mac; GitHub had no macOS arm64 runner for this repository (FORK.md). The build makes both
+    # pi-phone's fork: an Intel Mac; GitHub had no macOS arm64 runner for this repository (PI-PHONE.md). The build makes both
     # kinds of Mac's code either way.
     runs-on: macos-15-intel
     timeout-minutes: 20
