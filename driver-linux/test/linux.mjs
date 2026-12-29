@@ -79,7 +79,10 @@ test("a window covered by another is pictured as it is, not as what covers it", 
 	const { apps } = await driver.ask({ do: "apps" });
 	const place = (name) => apps.find((one) => one.app === name).windows[0].at;
 	const [a, b] = [place("conformance"), place("front")];
-	assert.ok(a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3], "the windows overlap");
+	assert.ok(
+		a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3],
+		"the windows overlap",
+	);
 	const covered = await driver.ask({ do: "screenshot", ...app });
 	const front = await driver.ask({ do: "screenshot", app: "front" });
 	assert.ok(redShare(front.bytes) > 0.5, `Front is red: ${redShare(front.bytes)}`);
@@ -116,8 +119,8 @@ test("in the background a key is done through the field with the focus, or needs
 	const spaced = await driver.ask({ do: "key", ...shout, key: "space" });
 	assert.equal(spaced.focus.value, "1");
 	await driver.ask({ do: "key", ...shout, key: "space" });
-	const escape = await refused(driver, { do: "key", ...name, key: "Escape" });
-	assert.equal(escape.code, "may_disturb");
+	const away = await refused(driver, { do: "key", ...name, key: "Escape" });
+	assert.equal(away.code, "may_disturb");
 });
 
 test("with mayDisturb a key is typed into the element named, and the focus is put back", async () => {
@@ -152,7 +155,10 @@ test("a locked screen is still read, marked locked, and never acted on", async (
 			const error = await refused(driver, { ...app, ...action });
 			assert.equal(error.code, "locked", `${action.do}: ${error.code} ${error.message}`);
 		}
-		assert.equal((await refused(driver, { do: "type", ...app, label: "Greeting nowhere", text: "x" })).code, "locked");
+		assert.equal(
+			(await refused(driver, { do: "type", ...app, label: "Greeting nowhere", text: "x" })).code,
+			"locked",
+		);
 	} finally {
 		await screen("unlock");
 	}

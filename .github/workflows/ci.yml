@@ -67,6 +67,7 @@ jobs:
     outputs:
       macos: ${{ steps.changes.outputs.macos }}
       windows: ${{ steps.changes.outputs.windows }}
+      linux: ${{ steps.changes.outputs.linux }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,7 +80,8 @@ jobs:
           touched() { if git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml protocol.ts "$@"; then echo false; else echo true; fi; }
           {
             echo "macos=$(touched driver systems.ts scripts/build-driver.sh scripts/check-driver.mjs)"
-            echo "windows=$(touched driver-windows scripts/build-driver-windows.ps1 scripts/check-driver-windows.mjs)"
+            echo "windows=$(touched driver-windows scripts/build-driver-windows.ps1 scripts/check-driver-windows.mjs scripts/conformance.mjs scripts/driver-client.mjs)"
+            echo "linux=$(touched driver-linux scripts/build-driver-linux.sh scripts/check-driver-linux.mjs scripts/conformance.mjs scripts/driver-client.mjs)"
           } | tee -a "$GITHUB_OUTPUT"
 
   driver:
@@ -141,3 +143,55 @@ jobs:
         working-directory: driver-windows
       - run: ./scripts/build-driver-windows.ps1
       - run: node scripts/check-driver-windows.mjs
+      # pi-phone's fork (PP-693): the protocol's scenarios, the same the Linux driver passes, on the fixture's Windows twin.
+      - run: ./driver-windows/test/fixture.ps1
+      - run: node scripts/conformance.mjs driver-windows/bin/computer-use-driver-windows.exe
+
+  # pi-phone's fork (PP-693): pi-phone's own Linux driver, checked and run against the protocol's scenarios and its own in
+  # desktops of their own (Xvfb, a session bus, openbox).
+  driver-linux:
+    name: The Linux driver builds and passes its scenarios (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    concurrency:
+      group: driver-linux-${{ matrix.arch }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+      # Rust and the built packages. Only for this check: what people download is built without a cache (driver-linux.yml).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+            ~/.cargo/registry
+            driver-linux/target
+          key: driver-linux-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('driver-linux/Cargo.lock', 'driver-linux/Cargo.toml', 'driver-linux/rust-toolchain.toml') }}
+      - name: A desktop to test on
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox at-spi2-core dbus python3-gi gir1.2-gtk-3.0 libgtk-3-0
+      - run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+        working-directory: driver-linux
+      - run: scripts/build-driver-linux.sh
+      - run: node scripts/check-driver-linux.mjs driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }}
+      - run: driver-linux/test/conformance.sh driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }}
+      - run: driver-linux/test/linux.sh driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }}

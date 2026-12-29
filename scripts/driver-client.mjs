@@ -36,8 +36,9 @@ export class Driver {
 	/** Its exit code, once it ended. */
 	ended;
 
-	constructor(path, env = process.env) {
-		this.#child = spawn(path, [], { stdio: ["pipe", "pipe", "inherit"], env });
+	/** `path` run with `args`: the driver, or a command that runs it elsewhere (`ssh host driver`). */
+	constructor(path, env = process.env, args = []) {
+		this.#child = spawn(path, args, { stdio: ["pipe", "pipe", "inherit"], env });
 		this.hello = new Promise((resolve) => {
 			this.#waiting.set(0, { resolve, reject: resolve });
 		});

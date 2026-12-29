@@ -2,7 +2,8 @@
 
 A driver is one program on the computer it operates. The plugin starts it over the machine's own connection and talks to
 it over its standard input and output. This page is what a driver has to do; `driver/wire.swift` is the macOS side,
-`driver-windows/src/wire.rs` the Windows side, `protocol.ts` the plugin's.
+`driver-windows/src/wire.rs` the Windows side, `driver-linux/src/wire.rs` the Linux side (pi-phone's fork), `protocol.ts`
+the plugin's. `scripts/conformance.mjs` runs the same scenarios against any of them.
 
 ## Frames
 
@@ -205,3 +206,29 @@ would make the window as large as the screen.
 
 Roles are named as on macOS; `cmd` in a key is Ctrl. A window's points are its pixels at 100 % scaling. An app is named by
 its name, its program's file (`notepad.exe`), its package's id or its process id.
+
+## Linux
+
+pi-phone's fork has a Linux driver (`driver-linux/`). It works on X11, a person's desktop or a virtual one (Xvfb), through
+the apps' accessibility (AT-SPI) on the accessibility bus; on Wayland every request but `status` and `ping` fails with
+`unsupported`, and `status` says why in `problem`. Started over SSH it finds the desktop of the user it runs as by
+itself: the display, its key and the buses of the newest program of that user that has a display. Where there is none,
+requests fail with `no_desktop`.
+
+`status` also says `signedIn`, `session` (`x11`, `wayland`), `display`, `limits`, and `problem` where something is missing.
+Its one permission, `accessibility`, is whether apps that ask first (Qt, Chromium, Electron, Java) show their
+accessibility; `permissions` turns it on (`org.a11y.Status`). GTK apps always show it. The live view is not on Linux yet:
+`view` and `control` fail with `unsupported`.
+
+An app is named by its accessibility's name, its window class or its process id; a window by its X window's number or a
+part of its title. Points are pixels. Locked is what logind says of the user's graphical session, or a screen saver on
+the session bus; as in pi-phone's Windows driver, `apps`, `tree` and `screenshot` still answer then, marked `locked: true`.
+An app run as another user (root) is marked `administrator: true` and kept away.
+
+In the background `press`, `type`, `choose`, `menu`, `scroll` and many keys are done through the element's own
+accessibility: its action, its editable text, its selection, its scroll bars' value. What a pop-up button or a menu would
+open is listed without opening it. X gives keys only to the window in front, so a key that is not one of editing in a
+field (characters, Backspace, Delete, left, right, Home, End, Ctrl+A) or Return and Space on what can be pressed fails
+with `may_disturb`; with `mayDisturb` the window is brought to the front for it and the key typed with the computer's
+own keyboard (XTest), and the window that was in front comes back after. The person's own input is told from the
+driver's by X's idle time.

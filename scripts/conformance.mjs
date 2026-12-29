@@ -21,7 +21,6 @@ const stripEnv = process.argv.includes("--strip-env");
 const APP = "conformance";
 const FRONT = "front";
 
-
 const env = { ...process.env };
 if (stripEnv) {
 	for (const name of ["DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "XAUTHORITY", "WAYLAND_DISPLAY"]) {
@@ -117,7 +116,10 @@ test("tree: roles named as on macOS, states, values, a password by its length", 
 		["PopUpButton", "Colour"],
 		["Button", "Off"],
 	]) {
-		assert.ok(by(role, label), `no ${role} "${label}" in ${JSON.stringify(all.map(({ role, label }) => [role, label]))}`);
+		assert.ok(
+			by(role, label),
+			`no ${role} "${label}" in ${JSON.stringify(all.map(({ role, label }) => [role, label]))}`,
+		);
 	}
 	assert.equal(by("CheckBox", "Shout").value, "0");
 	assert.ok(by("TextField", "Secret").states?.includes("password"));
@@ -127,7 +129,7 @@ test("tree: roles named as on macOS, states, values, a password by its length", 
 		assert.match(element.ref, /^e\d+$/);
 		assert.equal(element.at.length, 4);
 	}
-	const window = (await driver.ask({ do: "tree", ...app, limit: 2 }));
+	const window = await driver.ask({ do: "tree", ...app, limit: 2 });
 	assert.equal(window.elements.length, 2);
 	assert.ok(window.more > 0);
 	assert.equal(window.window.title, "Conformance");
@@ -235,7 +237,10 @@ test("a pop-up button's item is chosen without opening its list", async () => {
 
 test("scroll moves what scrolls", async () => {
 	const before = await elements({ label: "Row 1" });
-	assert.ok(before.some((element) => element.label === "Row 1"), JSON.stringify(before));
+	assert.ok(
+		before.some((element) => element.label === "Row 1"),
+		JSON.stringify(before),
+	);
 	await driver.ask({ do: "scroll", ...app, label: "Row 2", dy: 600 });
 	const later = await elements({ label: "Row 1" });
 	assert.ok(!later.some((element) => element.label === "Row 1"), JSON.stringify(later));
@@ -269,7 +274,10 @@ test("a context menu needs mayDisturb; with it its items come back, and it is cl
 	assert.equal((await refused(driver, { do: "press", ...app, label: "Name", contextMenu: true })).code, "may_disturb");
 	const opened = await driver.ask({ do: "press", ...app, label: "Name", contextMenu: true, mayDisturb: true });
 	const items = opened.menu.map((row) => row.item);
-	assert.ok(items.some((item) => /select all/i.test(item)), JSON.stringify(items));
+	assert.ok(
+		items.some((item) => /select all/i.test(item)),
+		JSON.stringify(items),
+	);
 	const closed = await driver.ask({ do: "close_menu", ...app });
 	assert.match(closed.did, /^nothing/);
 	assert.equal(opened.surroundings.after.front, opened.surroundings.before.front);
@@ -291,6 +299,9 @@ test("cancel takes back a request that waits", async () => {
 
 test("the driver ends with its input", async () => {
 	driver.end();
-	const code = await Promise.race([driver.ended, new Promise((resolve) => setTimeout(() => resolve("still running"), 20_000))]);
+	const code = await Promise.race([
+		driver.ended,
+		new Promise((resolve) => setTimeout(() => resolve("still running"), 20_000)),
+	]);
 	assert.notEqual(code, "still running");
 });

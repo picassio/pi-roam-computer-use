@@ -1,0 +1,84 @@
+# pi-phone's fork (PP-693): builds pi-phone's own Linux driver: a pushed tag driver-linux-v<n> is built for x64 and arm64,
+# checked, run against the protocol's scenarios, and published with the SHA-256 of each file. pi-phone takes it once its
+# cu-driver machine tool names the tag and those hashes (PI-PHONE.md).
+name: Linux driver
+
+on:
+  push:
+    tags: ['driver-linux-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Built from packages whose build scripts run here before the hash is taken: driver-linux/Cargo.lock pins each by its
+      # own hash. No cache.
+      - run: scripts/build-driver-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: driver-${{ matrix.arch }}
+          path: |
+            driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }}
+            driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+      - run: node scripts/check-driver-linux.mjs driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }} "$GITHUB_REF_NAME"
+      - name: A desktop to test on
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox at-spi2-core dbus python3-gi gir1.2-gtk-3.0 libgtk-3-0
+      - run: driver-linux/test/conformance.sh driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }}
+      - run: driver-linux/test/linux.sh driver-linux/bin/computer-use-driver-linux-${{ matrix.arch }}
+
+  # Nothing of the repository and no package runs here: this job may write.
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: driver-*
+          merge-multiple: true
+          path: driver
+      - name: Check the hashes
+        working-directory: driver
+        run: |
+          for arch in x64 arm64; do
+            name="computer-use-driver-linux-$arch"
+            grep -Eq "^[0-9a-f]{64}  $name\$" "$name.sha256"
+            sha256sum --check --strict "$name.sha256"
+          done
+      - name: Publish
+        working-directory: driver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sums=$(cat computer-use-driver-linux-x64.sha256 computer-use-driver-linux-arm64.sha256)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "The Linux driver, $GITHUB_REF_NAME" \
+            --notes "pi-phone's own driver: no upstream tag. Fork commit $GITHUB_SHA. What pi-phone's cu-driver machine tool downloads; not a release of the plugin. SHA-256:
+          $sums" \
+            computer-use-driver-linux-x64 computer-use-driver-linux-x64.sha256 \
+            computer-use-driver-linux-arm64 computer-use-driver-linux-arm64.sha256
