@@ -86,4 +86,4 @@ commits or driver tags, and then opens (or updates) one issue "Sync upstream" wi
 | --- | --- | --- |
 | `driver-windows-v2-pp.1` | `driver-windows-v2` | `b4f4d38ad12efa28e3389194c816d8a0d2681e8d6fb23296113938d98f177d99` |
 | `driver-v7-pp.1` | `driver-v7` | `de58d07a310fa1a145310f858c66f062e2967fbcfb5db9eebcf3443d510ac999` |
-| `driver-linux-v1` | none: pi-phone's own | not released yet |
+| `driver-linux-v1` | none: pi-phone's own | x64 `8bad6e31ddeed93d1c42d099b34438378b337418e65d385fae5a976b0d591ddc`, arm64 `c4850ef7868b35482036666559ed33bfd70bb2e07c7f850e6f2c0057d3db5102` |
