@@ -242,7 +242,9 @@ fn check(
 pub fn give_back(before: &Surroundings) -> bool {
 	let Ok(x) = x() else { return false };
 	let Some(window) = before.front_window else {
-		return before.focus.is_some_and(|focus| x.set_focus(focus).is_ok() && x.focus() == Some(focus));
+		return before
+			.focus
+			.is_some_and(|focus| x.set_focus(focus).is_ok() && x.focus() == Some(focus));
 	};
 	if x.activate(window).is_err() {
 		return false;

@@ -3,7 +3,7 @@
 # front.exe (their names are the apps' names), starts "Conformance" and then "Front", which is in front, side by side, and
 # returns once both windows are there. pi-phone's fork (PP-693).
 #
-#   powershell -File driver-windows/test/fixture.ps1
+#   powershell -File driver-windows/test/fixture.ps1   (Windows PowerShell 5.1: PowerShell 7 makes no programs)
 $ErrorActionPreference = 'Stop'
 $code = @'
 using System;

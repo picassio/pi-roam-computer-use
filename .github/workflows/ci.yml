@@ -144,7 +144,8 @@ jobs:
       - run: ./scripts/build-driver-windows.ps1
       - run: node scripts/check-driver-windows.mjs
       # pi-phone's fork (PP-693): the protocol's scenarios, the same the Linux driver passes, on the fixture's Windows twin.
-      - run: ./driver-windows/test/fixture.ps1
+      # Windows PowerShell: PowerShell 7 makes no program of its own (Add-Type -OutputType WindowsApplication).
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File driver-windows/test/fixture.ps1
       - run: node scripts/conformance.mjs driver-windows/bin/computer-use-driver-windows.exe
 
   # pi-phone's fork (PP-693): pi-phone's own Linux driver, checked and run against the protocol's scenarios and its own in
