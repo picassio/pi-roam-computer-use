@@ -2,3 +2,5 @@ node_modules/
 driver/bin/
 driver-windows/bin/
 driver-windows/target/
+driver-linux/bin/
+driver-linux/target/

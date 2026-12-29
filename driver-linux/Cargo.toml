@@ -1,0 +1,26 @@
+[package]
+name = "computer-use"
+version = "1.0.0"
+edition = "2024"
+description = "pi-phone's Linux driver of the computer-use protocol: operates apps in the background through AT-SPI and X11"
+license = "MIT"
+publish = false
+
+# Pure Rust all the way down: no C library is linked, so one static file (musl) runs on every Linux of its architecture.
+[dependencies]
+png = "=0.18.1"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+x11rb = { version = "=0.14.0", features = ["composite", "xtest", "screensaver"] }
+x11rb-protocol = "=0.14.0"
+zbus = { version = "=5.19.1", default-features = false, features = ["async-io", "blocking-api"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[lints.clippy]
+all = "warn"

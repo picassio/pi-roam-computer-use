@@ -21,10 +21,45 @@ Each line: what, the pull request and its commits, why, and whether it went upst
 | Release notes name the upstream tag (the tag without `-pp.<n>`), its commit and the fork's commit | #4: `d4be955` | Each release says what of upstream it is | Not for upstream |
 | Weekly upstream check (`.github/workflows/pi-phone-upstream.yml`): one issue "Sync upstream" | #5: `7f673eb` | To hear of upstream's changes; it never merges. Tried by hand on 2026-12-27: nothing new on `main`; from an old commit (`as_of`) it opened issue #6 and updated it on a second run | Not for upstream |
 
+| The Linux driver, `driver-linux/` (`driver-linux-v1`), its workflow (`driver-linux.yml`), its CI job, and the protocol's scenarios shared by every driver (`scripts/conformance.mjs`), run in CI against the Linux and the Windows driver | branch `pp/driver-linux` (PP-693) | Upstream has no Linux driver; pi-phone's owner works mostly on Linux machines | Not sent: upstream may want it, once it has run for a while |
+
 `git log --no-merges upstream/main..main` lists every commit of ours.
 
-Linux has no driver yet: PP-693 adds `driver-linux` (Rust, AT-SPI and X11) on the same protocol, with its workflow and
-`driver-linux-v<n>` tags.
+## The Linux driver
+
+`driver-linux/` is pi-phone's own driver, in Rust like the Windows one, on the same protocol (`docs/protocol.md`, "Linux").
+It is one static file (musl) per architecture, x64 and arm64, built from pure Rust crates: `zbus` for AT-SPI over D-Bus,
+`x11rb` for X11, `png`. Wayland is not supported yet.
+
+- **Elements:** AT-SPI over the accessibility bus. A `ref` is the app's bus name and the object's path, the same while it
+  lives. Roles are named as on macOS, as the Windows driver names them.
+- **Background first:** `press` is the element's own action (or its list's selection); `type` its editable text; a
+  pop-up button's or a menu's item is chosen without opening it (`choose`, `menu: "File > Clear"`), and what it would
+  open is listed the same way; `scroll` sets the value of the nearest scroll bars; `key` is done through the field with
+  the focus (characters, Backspace, Delete, the arrows left and right, Home, End, Ctrl+A) or the element named (Return
+  and Space press it). X gives keys only to the window in front, and GTK and Qt take none sent to a window alone, so any
+  other key needs `mayDisturb`.
+- **`mayDisturb`:** the computer's own mouse and keyboard (XTest), in a pause of the person's input: `click`, a key into
+  the window brought to the front for it, a context menu, the wheel where nothing offers a scroll bar, Escape for
+  `close_menu`. The pointer and the window in front are put back after.
+- **Pictures:** one window through Composite, also while another covers it.
+- **Rules as the Windows driver's:** the app in front (`_NET_ACTIVE_WINDOW`, or the focus without a window manager) is
+  refused (`in_use`); the surroundings are read before and after; the person's input (XScreenSaver's idle time, the
+  driver's own told apart) makes input of the driver's own `busy`; a locked screen (logind's `LockedHint`, a screen saver
+  on the session bus) is still read, marked `locked: true`, and never acted on, as the owner decided for Windows too.
+- **Its desktop:** started over SSH, it takes `DISPLAY`, `XAUTHORITY` and the buses from the newest program of the same
+  user that has a display, so a sandbox's Xvfb with a session bus works as ocu's did.
+
+Tests: `cargo test` (unit), `driver-linux/test/conformance.sh <driver>` (the protocol's scenarios, twice: with the
+desktop in the environment and without it), `driver-linux/test/linux.sh <driver>` (a locked screen, a covered window,
+Wayland, no desktop, keys in the background, `mayDisturb` without a window manager). Each runs in a desktop of its own
+(`driver-linux/test/desktop.sh`: Xvfb, `dbus-run-session`, openbox) on the GTK fixture (`driver-linux/test/fixture.py`),
+whose Windows twin is `driver-windows/test/fixture.ps1`.
+
+A release: raise `DRIVER` in `driver-linux/src/wire.rs` (`driver-linux-v2`), tag the same once CI passes on `main`, push
+the tag. `driver-linux.yml` builds x64 and arm64 without a cache, checks both, runs the scenarios on both, and publishes
+the files with their `.sha256`; then put the tag and the hashes into pi-phone's `CU_DRIVER_TOOL` (`linux-x64`,
+`linux-arm64`).
 
 ## Taking upstream's changes
 
@@ -51,3 +86,4 @@ commits or driver tags, and then opens (or updates) one issue "Sync upstream" wi
 | --- | --- | --- |
 | `driver-windows-v2-pp.1` | `driver-windows-v2` | `b4f4d38ad12efa28e3389194c816d8a0d2681e8d6fb23296113938d98f177d99` |
 | `driver-v7-pp.1` | `driver-v7` | `de58d07a310fa1a145310f858c66f062e2967fbcfb5db9eebcf3443d510ac999` |
+| `driver-linux-v1` | none: pi-phone's own | not released yet |
