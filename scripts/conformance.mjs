@@ -20,6 +20,11 @@ if (!file) {
 const stripEnv = process.argv.includes("--strip-env");
 const APP = "conformance";
 const FRONT = "front";
+// A list to choose from: PopUpButton on macOS and GTK; Windows says ComboBox where the app says its value can be written,
+// as WinForms' drop-down list does.
+const CHOICE = ["PopUpButton", "ComboBox"];
+// What a driver can't do yet, found by these scenarios: its ticket. The driver runs on the system it drives.
+const WINDOWS_CONTEXT_MENU = process.platform === "win32" && "PP-707: no context menu opens on a classic Windows field";
 
 const env = { ...process.env };
 if (stripEnv) {
@@ -104,16 +109,20 @@ test("apps: the fixture with its window, the app in front marked", async () => {
 	assert.equal((await refused(driver, { do: "tree", app: APP, window: "No such window" })).code, "no_window");
 });
 
-test("tree: roles named as on macOS, states, values, a password by its length", async () => {
+test("tree: roles named as on macOS, states, values, a password never by its text", async () => {
 	const all = await elements();
-	const by = (role, label) => all.find((element) => element.role === role && element.label === label);
+	const by = (role, label) =>
+		all.find(
+			(element) =>
+				(Array.isArray(role) ? role.includes(element.role) : element.role === role) && element.label === label,
+		);
 	for (const [role, label] of [
 		["Button", "Greet"],
 		["TextField", "Name"],
 		["TextField", "Secret"],
 		["CheckBox", "Shout"],
 		["StaticText", "Nobody greeted yet"],
-		["PopUpButton", "Colour"],
+		[CHOICE, "Colour"],
 		["Button", "Off"],
 	]) {
 		assert.ok(
@@ -124,7 +133,7 @@ test("tree: roles named as on macOS, states, values, a password by its length", 
 	assert.equal(by("CheckBox", "Shout").value, "0");
 	assert.ok(by("TextField", "Secret").states?.includes("password"));
 	assert.ok(by("Button", "Off").states?.includes("disabled"));
-	assert.equal(by("PopUpButton", "Colour").value, "Red");
+	assert.equal(by(CHOICE, "Colour").value, "Red");
 	for (const element of all) {
 		assert.match(element.ref, /^e\d+$/);
 		assert.equal(element.at.length, 4);
@@ -184,12 +193,13 @@ test("nothing fits: no_match; a disabled one: disabled", async () => {
 	assert.equal((await refused(driver, { do: "press", ...app, ref: "e999999" })).code, "gone");
 });
 
-test("a password field takes text and tells only its length", async () => {
+// Its length where the system tells it (AT-SPI does, linux.mjs holds it); Windows' UI Automation tells nothing of it.
+test("a password field takes text and never tells it", async () => {
 	const typed = await driver.ask({ do: "type", ...app, label: "Secret", text: "hunter2", replace: true });
 	assert.equal(typed.arrived, "yes");
 	const secret = await one("Secret", "TextField");
 	assert.equal(secret.value, undefined);
-	assert.equal(secret.valueLength, 7);
+	assert.ok(secret.valueLength === undefined || secret.valueLength === 7, JSON.stringify(secret));
 	assert.ok(secret.states.includes("password"));
 });
 
@@ -211,13 +221,15 @@ test("a click needs mayDisturb", async () => {
 	assert.equal(error.code, "may_disturb");
 });
 
-test("keys of editing reach the field with the focus, in the background", async () => {
-	await driver.ask({ do: "type", ...app, label: "Name", text: "Tuấn", replace: true });
-	const end = await driver.ask({ do: "key", ...app, key: "End" });
+// Named: a window behind others has no focus that every system tells (GTK tells it only of the active window).
+test("keys of editing reach the field they name, in the background", async () => {
+	const name = { ...app, label: "Name", role: "TextField" };
+	await driver.ask({ do: "type", ...name, text: "Tuấn", replace: true });
+	const end = await driver.ask({ do: "key", ...name, key: "End" });
 	assert.equal(end.focus.label, "Name");
-	await driver.ask({ do: "key", ...app, key: "x", count: 2 });
+	await driver.ask({ do: "key", ...name, key: "x", count: 2 });
 	assert.equal((await one("Name", "TextField")).value, "Tuấnxx");
-	const back = await driver.ask({ do: "key", ...app, key: "backspace", count: 2 });
+	const back = await driver.ask({ do: "key", ...name, key: "backspace", count: 2 });
 	assert.equal(back.focus.value, "Tuấn");
 	assert.deepEqual(back.surroundings.after, back.surroundings.before);
 });
@@ -231,7 +243,9 @@ test("a menu bar's item, by its path", async () => {
 test("a pop-up button's item is chosen without opening its list", async () => {
 	const chosen = await driver.ask({ do: "press", ...app, label: "Colour", choose: "Blue" });
 	assert.equal(chosen.chose, "Blue");
-	assert.equal((await one("Colour", "PopUpButton")).value, "Blue");
+	const colour = await one("Colour");
+	assert.ok(CHOICE.includes(colour.role), colour.role);
+	assert.equal(colour.value, "Blue");
 	assert.deepEqual(chosen.surroundings.after, chosen.surroundings.before);
 });
 
@@ -270,18 +284,25 @@ test("with mayDisturb a click is done, and the window in front is in front again
 	await driver.ask({ do: "press", ...app, label: "Shout", role: "CheckBox" });
 });
 
-test("a context menu needs mayDisturb; with it its items come back, and it is closed", async () => {
-	assert.equal((await refused(driver, { do: "press", ...app, label: "Name", contextMenu: true })).code, "may_disturb");
-	const opened = await driver.ask({ do: "press", ...app, label: "Name", contextMenu: true, mayDisturb: true });
-	const items = opened.menu.map((row) => row.item);
-	assert.ok(
-		items.some((item) => /select all/i.test(item)),
-		JSON.stringify(items),
-	);
-	const closed = await driver.ask({ do: "close_menu", ...app });
-	assert.match(closed.did, /^nothing/);
-	assert.equal(opened.surroundings.after.front, opened.surroundings.before.front);
-});
+test(
+	"a context menu needs mayDisturb; with it its items come back, and it is closed",
+	{ todo: WINDOWS_CONTEXT_MENU },
+	async () => {
+		assert.equal(
+			(await refused(driver, { do: "press", ...app, label: "Name", contextMenu: true })).code,
+			"may_disturb",
+		);
+		const opened = await driver.ask({ do: "press", ...app, label: "Name", contextMenu: true, mayDisturb: true });
+		const items = opened.menu.map((row) => row.item);
+		assert.ok(
+			items.some((item) => /select all/i.test(item)),
+			JSON.stringify(items),
+		);
+		const closed = await driver.ask({ do: "close_menu", ...app });
+		assert.match(closed.did, /^nothing/);
+		assert.equal(opened.surroundings.after.front, opened.surroundings.before.front);
+	},
+);
 
 test("cancel takes back a request that waits", async () => {
 	const slow = driver.send({ do: "tree", ...app, offscreen: true });

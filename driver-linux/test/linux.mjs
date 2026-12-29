@@ -123,6 +123,13 @@ test("in the background a key is done through the field with the focus, or needs
 	assert.equal(away.code, "may_disturb");
 });
 
+test("a password field tells its length, never its text", async () => {
+	await driver.ask({ do: "type", ...app, label: "Secret", text: "hunter2", replace: true });
+	const secret = (await driver.ask({ do: "tree", ...app, label: "Secret", role: "TextField" })).elements[0];
+	assert.equal(secret.value, undefined);
+	assert.equal(secret.valueLength, 7);
+});
+
 test("with mayDisturb a key is typed into the element named, and the focus is put back", async () => {
 	const sent = await driver.ask({ do: "key", ...app, key: "q", label: "Notes", mayDisturb: true });
 	const notes = (await driver.ask({ do: "tree", ...app, label: "Notes" })).elements[0];
