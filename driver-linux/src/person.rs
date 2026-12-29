@@ -55,11 +55,6 @@ pub fn uses() -> bool {
 	idle() < RESTS
 }
 
-/// Whether the person's input can be told at all.
-pub fn is_noticed() -> bool {
-	x11::x().ok().and_then(|x| x.idle_ms()).is_some()
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;

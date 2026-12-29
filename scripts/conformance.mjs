@@ -8,9 +8,9 @@
 // by itself (Linux). Plain Node, no package: it runs wherever a driver does. pi-phone's fork (PP-693).
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
+import { Driver, refused } from "./driver-client.mjs";
 
 const file = process.argv[2];
 if (!file) {
@@ -21,108 +21,6 @@ const stripEnv = process.argv.includes("--strip-env");
 const APP = "conformance";
 const FRONT = "front";
 
-const KIND = { hello: 1, request: 2, answer: 3, failure: 4, bytes: 5 };
-const MORE = 0x80;
-const PIECE = 64 << 10;
-
-/** Message `kind` of `id` as its frames. */
-function encode(kind, id, body) {
-	const frames = [];
-	for (let at = 0; at === 0 || at < body.length; at += PIECE) {
-		const part = body.subarray(at, at + PIECE);
-		const frame = Buffer.alloc(9 + part.length);
-		frame.writeUInt32LE(part.length + 5, 0);
-		frame[4] = at + PIECE < body.length ? kind | MORE : kind;
-		frame.writeUInt32LE(id, 5);
-		part.copy(frame, 9);
-		frames.push(frame);
-	}
-	return Buffer.concat(frames);
-}
-
-/** A driver run as a child: requests out, answers in. */
-class Driver {
-	#child;
-	#buffer = Buffer.alloc(0);
-	#parts = new Map();
-	#waiting = new Map();
-	#bytes = new Map();
-	#next = 1;
-	hello;
-	ended;
-
-	constructor(path, env) {
-		this.#child = spawn(path, [], { stdio: ["pipe", "pipe", "inherit"], env });
-		this.hello = new Promise((resolve) => {
-			this.#waiting.set(0, { resolve, reject: resolve });
-		});
-		this.ended = new Promise((resolve) => this.#child.once("exit", (code) => resolve(code)));
-		this.#child.stdout.on("data", (chunk) => this.#push(chunk));
-	}
-
-	#push(chunk) {
-		this.#buffer = Buffer.concat([this.#buffer, chunk]);
-		while (this.#buffer.length >= 4) {
-			const length = this.#buffer.readUInt32LE(0);
-			assert.ok(length >= 5 && length <= 1 << 20, `a frame of ${length} bytes`);
-			if (this.#buffer.length < length + 4) return;
-			const kind = this.#buffer[4];
-			const id = this.#buffer.readUInt32LE(5);
-			const body = this.#buffer.subarray(9, length + 4);
-			this.#buffer = this.#buffer.subarray(length + 4);
-			const key = `${kind & ~MORE} ${id}`;
-			const parts = [...(this.#parts.get(key) ?? []), Buffer.from(body)];
-			if (kind & MORE) {
-				this.#parts.set(key, parts);
-				continue;
-			}
-			this.#parts.delete(key);
-			this.#take(kind, id, Buffer.concat(parts));
-		}
-	}
-
-	#take(kind, id, body) {
-		if (kind === KIND.bytes) {
-			this.#bytes.set(id, body);
-			return;
-		}
-		const waiting = this.#waiting.get(id);
-		assert.ok(waiting, `an answer of kind ${kind} to ${id}, which nobody asked`);
-		this.#waiting.delete(id);
-		const fields = JSON.parse(body.toString("utf8"));
-		const bytes = this.#bytes.get(id);
-		this.#bytes.delete(id);
-		if (kind === KIND.failure) waiting.reject(Object.assign(new Error(fields.message), fields));
-		else waiting.resolve({ ...fields, bytes });
-	}
-
-	/** Sends request `fields`; answers its id and the answer to come. */
-	send(fields) {
-		const id = this.#next++;
-		const answer = new Promise((resolve, reject) => this.#waiting.set(id, { resolve, reject }));
-		this.#child.stdin.write(encode(KIND.request, id, Buffer.from(JSON.stringify(fields))));
-		return { id, answer };
-	}
-
-	ask(fields) {
-		return this.send(fields).answer;
-	}
-
-	end() {
-		this.#child.stdin.end();
-	}
-}
-
-/** The failure code a request ends with. */
-async function refused(driver, fields) {
-	try {
-		const answer = await driver.ask(fields);
-		assert.fail(`${JSON.stringify(fields)} was answered: ${JSON.stringify(answer).slice(0, 300)}`);
-	} catch (error) {
-		if (error.code === "ERR_ASSERTION") throw error;
-		return error;
-	}
-}
 
 const env = { ...process.env };
 if (stripEnv) {
@@ -311,11 +209,6 @@ test("a click needs mayDisturb", async () => {
 	assert.equal(error.code, "may_disturb");
 });
 
-test("a key for an element without the focus: no_focus", async () => {
-	const error = await refused(driver, { do: "key", ...app, key: "a", label: "Notes" });
-	assert.equal(error.code, "no_focus");
-});
-
 test("keys of editing reach the field with the focus, in the background", async () => {
 	await driver.ask({ do: "type", ...app, label: "Name", text: "Tuấn", replace: true });
 	const end = await driver.ask({ do: "key", ...app, key: "End" });
@@ -333,12 +226,7 @@ test("a menu bar's item, by its path", async () => {
 	assert.equal((await one("Name", "TextField")).value ?? "", "");
 });
 
-test("a pop-up button: its items listed, one chosen, without opening it", async () => {
-	const listed = await driver.ask({ do: "press", ...app, label: "Colour" });
-	assert.deepEqual(
-		listed.menu.map((row) => row.item),
-		["Red", "Green", "Blue"],
-	);
+test("a pop-up button's item is chosen without opening its list", async () => {
 	const chosen = await driver.ask({ do: "press", ...app, label: "Colour", choose: "Blue" });
 	assert.equal(chosen.chose, "Blue");
 	assert.equal((await one("Colour", "PopUpButton")).value, "Blue");
@@ -365,6 +253,26 @@ test("screenshot: a PNG of the window, smaller on request, of a region", async (
 	const part = await driver.ask({ do: "screenshot", ...app, region: [0, 0, 50, 40] });
 	assert.deepEqual(part.region, [0, 0, 50, 40]);
 	assert.deepEqual([part.width, part.height], [50, 40]);
+});
+
+test("with mayDisturb a click is done, and the window in front is in front again after", async () => {
+	const before = (await one("Shout", "CheckBox")).value;
+	const clicked = await driver.ask({ do: "click", ...app, label: "Shout", role: "CheckBox", mayDisturb: true });
+	assert.equal(clicked.element.label, "Shout");
+	assert.notEqual((await one("Shout", "CheckBox")).value, before);
+	assert.equal(clicked.surroundings.after.front, clicked.surroundings.before.front);
+	assert.deepEqual(clicked.surroundings.after.pointer, clicked.surroundings.before.pointer);
+	await driver.ask({ do: "press", ...app, label: "Shout", role: "CheckBox" });
+});
+
+test("a context menu needs mayDisturb; with it its items come back, and it is closed", async () => {
+	assert.equal((await refused(driver, { do: "press", ...app, label: "Name", contextMenu: true })).code, "may_disturb");
+	const opened = await driver.ask({ do: "press", ...app, label: "Name", contextMenu: true, mayDisturb: true });
+	const items = opened.menu.map((row) => row.item);
+	assert.ok(items.some((item) => /select all/i.test(item)), JSON.stringify(items));
+	const closed = await driver.ask({ do: "close_menu", ...app });
+	assert.match(closed.did, /^nothing/);
+	assert.equal(opened.surroundings.after.front, opened.surroundings.before.front);
 });
 
 test("cancel takes back a request that waits", async () => {

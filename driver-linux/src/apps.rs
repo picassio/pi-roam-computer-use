@@ -161,7 +161,10 @@ fn accessible_names() -> HashMap<u32, String> {
 
 /// What answers call the app of process `pid`.
 pub fn name_of(x: &X, pid: u32) -> String {
-	let window = windows(x).into_iter().find(|window| window.pid == pid).map_or(0, |window| window.xid);
+	let window = windows(x)
+		.into_iter()
+		.find(|window| window.pid == pid)
+		.map_or(0, |window| window.xid);
 	app(x, pid, window, &accessible_names()).name
 }
 
@@ -332,7 +335,10 @@ mod tests {
 
 	#[test]
 	fn an_app_is_named_by_its_name_its_id_its_process_or_a_word() {
-		let open = [app(10, "Text Editor", "gnome-text-editor"), app(20, "conformance", "Conformance")];
+		let open = [
+			app(10, "Text Editor", "gnome-text-editor"),
+			app(20, "conformance", "Conformance"),
+		];
 		let pids = |name: &str| named(name, &open).map(|apps| apps.iter().map(|app| app.pid).collect::<Vec<_>>());
 		assert_eq!(pids("text editor").unwrap(), [10]);
 		assert_eq!(pids("GNOME-text-editor").unwrap(), [10]);
@@ -340,7 +346,11 @@ mod tests {
 		assert_eq!(pids("editor").unwrap(), [10]);
 		let missing = named("calc", &open).unwrap_err();
 		assert_eq!(missing.code, "no_app");
-		assert!(missing.message.contains("Text Editor, conformance"), "{}", missing.message);
+		assert!(
+			missing.message.contains("Text Editor, conformance"),
+			"{}",
+			missing.message
+		);
 	}
 
 	#[test]

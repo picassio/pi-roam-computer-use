@@ -59,10 +59,16 @@ fn scaled(image: &Image, part: &Frame, [width, height]: [u32; 2]) -> Vec<u8> {
 	};
 	for row in 0..height {
 		let top = part.y + f64::from(row) * step_y;
-		let (y0, y1) = (top.floor() as u32, ((top + step_y).ceil() as u32).max(top.floor() as u32 + 1));
+		let (y0, y1) = (
+			top.floor() as u32,
+			((top + step_y).ceil() as u32).max(top.floor() as u32 + 1),
+		);
 		for column in 0..width {
 			let left = part.x + f64::from(column) * step_x;
-			let (x0, x1) = (left.floor() as u32, ((left + step_x).ceil() as u32).max(left.floor() as u32 + 1));
+			let (x0, x1) = (
+				left.floor() as u32,
+				((left + step_x).ceil() as u32).max(left.floor() as u32 + 1),
+			);
 			let mut sum = [0u32; 3];
 			let mut count = 0;
 			for y in y0..y1 {

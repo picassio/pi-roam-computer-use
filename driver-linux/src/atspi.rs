@@ -51,14 +51,12 @@ impl Node {
 
 /// States, by their place in AT-SPI's two words of bits.
 pub mod state {
-	pub const ACTIVE: u32 = 1;
 	pub const CHECKED: u32 = 4;
-	pub const COLLAPSED: u32 = 5;
+	pub const DEFUNCT: u32 = 6;
 	pub const EDITABLE: u32 = 7;
 	pub const ENABLED: u32 = 8;
 	pub const EXPANDABLE: u32 = 9;
 	pub const EXPANDED: u32 = 10;
-	pub const FOCUSABLE: u32 = 11;
 	pub const FOCUSED: u32 = 12;
 	pub const HORIZONTAL: u32 = 14;
 	pub const ICONIFIED: u32 = 15;
@@ -67,13 +65,10 @@ pub mod state {
 	pub const SELECTED: u32 = 23;
 	pub const SENSITIVE: u32 = 24;
 	pub const SHOWING: u32 = 25;
-	pub const SINGLE_LINE: u32 = 26;
 	pub const VERTICAL: u32 = 29;
-	pub const VISIBLE: u32 = 30;
 	pub const INDETERMINATE: u32 = 32;
 	pub const CHECKABLE: u32 = 41;
 	pub const HAS_POPUP: u32 = 42;
-	pub const READ_ONLY: u32 = 43;
 }
 
 /// The states of an element.
@@ -187,13 +182,7 @@ where
 
 /// A property of `node`.
 pub fn property(bus: &Connection, node: &Node, interface: &str, name: &str) -> zbus::Result<OwnedValue> {
-	call(
-		bus,
-		node,
-		"org.freedesktop.DBus.Properties",
-		"Get",
-		&(interface, name),
-	)
+	call(bus, node, "org.freedesktop.DBus.Properties", "Get", &(interface, name))
 }
 
 /// Sets a property of `node`.
@@ -417,19 +406,28 @@ mod tests {
 
 	#[test]
 	fn states_are_read_from_two_words() {
-		let states = States::from_words(&[1 << state::FOCUSED | 1 << state::SHOWING, 1 << (state::READ_ONLY - 32)]);
+		let states = States::from_words(&[1 << state::FOCUSED | 1 << state::SHOWING, 1 << (state::HAS_POPUP - 32)]);
 		assert!(states.has(state::FOCUSED));
 		assert!(states.has(state::SHOWING));
-		assert!(states.has(state::READ_ONLY));
+		assert!(states.has(state::HAS_POPUP));
 		assert!(!states.has(state::CHECKED));
 		assert!(!States::from_words(&[]).has(state::ENABLED));
 	}
 
 	#[test]
 	fn the_null_element_is_none() {
-		let null = ("org.a11y.atspi.Registry".to_owned(), OwnedObjectPath::try_from(NULL).unwrap());
+		let null = (
+			"org.a11y.atspi.Registry".to_owned(),
+			OwnedObjectPath::try_from(NULL).unwrap(),
+		);
 		assert_eq!(Node::from_pair(null), None);
-		let some = (":1.5".to_owned(), OwnedObjectPath::try_from("/org/a11y/atspi/accessible/12").unwrap());
-		assert_eq!(Node::from_pair(some).map(|node| node.path).as_deref(), Some("/org/a11y/atspi/accessible/12"));
+		let some = (
+			":1.5".to_owned(),
+			OwnedObjectPath::try_from("/org/a11y/atspi/accessible/12").unwrap(),
+		);
+		assert_eq!(
+			Node::from_pair(some).map(|node| node.path).as_deref(),
+			Some("/org/a11y/atspi/accessible/12")
+		);
 	}
 }

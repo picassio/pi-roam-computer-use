@@ -51,6 +51,8 @@ pub struct X {
 	has_composite: bool,
 	/// The keyboard's map: the symbols of each key from the first key code.
 	keymap: Mutex<Option<Keymap>>,
+	/// The windows whose pixels the server keeps for this driver.
+	redirected: Mutex<std::collections::HashSet<Xid>>,
 }
 
 struct Keymap {
@@ -114,7 +116,12 @@ impl IsGone for x11rb::errors::ReplyOrIdError {
 }
 
 fn connect(desktop: Desktop) -> Result<X, Failure> {
-	let unreachable = |why: String| failure("no_desktop", format!("the X display {} can't be reached: {why}", desktop.display));
+	let unreachable = |why: String| {
+		failure(
+			"no_desktop",
+			format!("the X display {} can't be reached: {why}", desktop.display),
+		)
+	};
 	let parsed = parse_display(Some(&desktop.display)).map_err(|error| unreachable(error.to_string()))?;
 	let mut last = String::from("no way to it");
 	let mut made = None;
@@ -140,10 +147,7 @@ fn connect(desktop: Desktop) -> Result<X, Failure> {
 	}
 	let conn = made.ok_or_else(|| unreachable(last))?;
 	let root = conn.setup().roots[usize::from(parsed.screen).min(conn.setup().roots.len() - 1)].root;
-	let atoms = Atoms::new(&conn)
-		.map_err(broke)?
-		.reply()
-		.map_err(broke)?;
+	let atoms = Atoms::new(&conn).map_err(broke)?.reply().map_err(broke)?;
 	let has = |name: &'static str| conn.extension_information(name).ok().flatten().is_some();
 	let has_composite = has(composite::X11_EXTENSION_NAME)
 		&& conn
@@ -162,12 +166,15 @@ fn connect(desktop: Desktop) -> Result<X, Failure> {
 		has_idle,
 		has_composite,
 		keymap: Mutex::new(None),
+		redirected: Mutex::new(std::collections::HashSet::new()),
 	})
 }
 
 /// The number an Xauthority file gives a family of connections.
 fn family_number(family: x11rb_protocol::xauth::Family) -> Option<u16> {
-	[256, 0, 6, 252, 5].into_iter().find(|&number| x11rb_protocol::xauth::Family::from(number) == family)
+	[256, 0, 6, 252, 5]
+		.into_iter()
+		.find(|&number| x11rb_protocol::xauth::Family::from(number) == family)
 }
 
 /// A place on the screen: x, y, width, height in pixels.
@@ -223,13 +230,22 @@ impl X {
 		if let Some(listed) = self.numbers(self.root, self.atoms._NET_CLIENT_LIST) {
 			return listed;
 		}
-		let Some(tree) = self.conn.query_tree(self.root).ok().and_then(|cookie| cookie.reply().ok()) else {
+		let Some(tree) = self
+			.conn
+			.query_tree(self.root)
+			.ok()
+			.and_then(|cookie| cookie.reply().ok())
+		else {
 			return Vec::new();
 		};
 		tree.children
 			.into_iter()
 			.filter(|&window| {
-				let attributes = self.conn.get_window_attributes(window).ok().and_then(|cookie| cookie.reply().ok());
+				let attributes = self
+					.conn
+					.get_window_attributes(window)
+					.ok()
+					.and_then(|cookie| cookie.reply().ok());
 				attributes.is_some_and(|attributes| !attributes.override_redirect) && self.pid(window).is_some()
 			})
 			.collect()
@@ -257,7 +273,12 @@ impl X {
 	/// Where a window is on the screen, without the frame a window manager draws around it.
 	pub fn place(&self, window: Xid) -> Option<Rect> {
 		let geometry = self.conn.get_geometry(window).ok()?.reply().ok()?;
-		let at = self.conn.translate_coordinates(window, self.root, 0, 0).ok()?.reply().ok()?;
+		let at = self
+			.conn
+			.translate_coordinates(window, self.root, 0, 0)
+			.ok()?
+			.reply()
+			.ok()?;
 		Some(Rect {
 			x: at.dst_x.into(),
 			y: at.dst_y.into(),
@@ -288,9 +309,22 @@ impl X {
 			.filter(|&window| window != 0)
 	}
 
+	/// Where the keyboard's focus is as the server says it: a window, or 0 (none) and 1 (where the pointer is).
+	pub fn focus(&self) -> Option<Xid> {
+		Some(self.conn.get_input_focus().ok()?.reply().ok()?.focus)
+	}
+
+	/// Puts the keyboard's focus back where `focus` said it was.
+	pub fn set_focus(&self, focus: Xid) -> Result<(), Failure> {
+		self.conn
+			.set_input_focus(x11rb::protocol::xproto::InputFocus::POINTER_ROOT, focus, 0u32)
+			.map_err(broke)?;
+		self.conn.flush().map_err(broke)
+	}
+
 	/// The app's window that has the keyboard's focus.
 	pub fn focused(&self) -> Option<Xid> {
-		let focus = self.conn.get_input_focus().ok()?.reply().ok()?.focus;
+		let focus = self.focus()?;
 		// None and PointerRoot.
 		if focus <= 1 {
 			return None;
@@ -329,7 +363,12 @@ impl X {
 
 	/// The menus shown on the screen and the processes they belong to, where those say.
 	pub fn menus(&self) -> Vec<(Xid, Option<u32>)> {
-		let Some(tree) = self.conn.query_tree(self.root).ok().and_then(|cookie| cookie.reply().ok()) else {
+		let Some(tree) = self
+			.conn
+			.query_tree(self.root)
+			.ok()
+			.and_then(|cookie| cookie.reply().ok())
+		else {
 			return Vec::new();
 		};
 		let kinds = [
@@ -341,7 +380,11 @@ impl X {
 		tree.children
 			.into_iter()
 			.filter(|&window| {
-				let attributes = self.conn.get_window_attributes(window).ok().and_then(|cookie| cookie.reply().ok());
+				let attributes = self
+					.conn
+					.get_window_attributes(window)
+					.ok()
+					.and_then(|cookie| cookie.reply().ok());
 				attributes.is_some_and(|attributes| {
 					attributes.override_redirect && attributes.map_state == MapState::VIEWABLE
 				})
@@ -357,9 +400,8 @@ impl X {
 	/// Where the pointer is on the screen, and whether a button is held.
 	pub fn pointer(&self) -> Option<((i32, i32), bool, Xid)> {
 		let reply = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
-		let held = u16::from(reply.mask)
-			& u16::from(KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3)
-			!= 0;
+		let held =
+			u16::from(reply.mask) & u16::from(KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3) != 0;
 		Some(((reply.root_x.into(), reply.root_y.into()), held, reply.child))
 	}
 
@@ -380,11 +422,18 @@ impl X {
 				"the X server has no Composite extension: no picture of a covered window",
 			));
 		}
-		let place = self.place(window).ok_or_else(|| failure("gone", "the window is gone"))?;
-		// Automatic: the server still draws it on the screen as before. Several programs may ask that of one window.
-		self.conn
-			.composite_redirect_window(window, composite::Redirect::AUTOMATIC)
-			.map_err(broke)?;
+		let place = self
+			.place(window)
+			.ok_or_else(|| failure("gone", "the window is gone"))?;
+		// Automatic: the server still draws it on the screen as before. Several programs may ask that of one window. What
+		// was covered is drawn by the app once it is told: the first time it gets a moment for that.
+		if self.redirected.lock().unwrap().insert(window) {
+			self.conn
+				.composite_redirect_window(window, composite::Redirect::AUTOMATIC)
+				.map_err(broke)?;
+			self.sync();
+			std::thread::sleep(std::time::Duration::from_millis(300));
+		}
 		let pixmap = self.conn.generate_id().map_err(broke)?;
 		self.conn
 			.composite_name_window_pixmap(window, pixmap)
@@ -409,7 +458,11 @@ impl X {
 					if image.data.len() < wanted {
 						failed = Some(failure(
 							"unsupported",
-							format!("a picture of depth {} with {} bytes for {wanted}", image.depth, image.data.len()),
+							format!(
+								"a picture of depth {} with {} bytes for {wanted}",
+								image.depth,
+								image.data.len()
+							),
 						));
 					} else {
 						pixels.extend_from_slice(&image.data[..wanted]);
@@ -425,7 +478,7 @@ impl X {
 			return Err(failed);
 		}
 		if self.conn.setup().image_byte_order != ImageOrder::LSB_FIRST {
-			for pixel in pixels.chunks_exact_mut(4) {
+			for pixel in pixels.as_chunks_mut::<4>().0 {
 				pixel.reverse();
 			}
 		}

@@ -17,14 +17,25 @@ use crate::x11::{X, x};
 use crate::{person, system, turn};
 
 /// The names apps give the action that presses, in the order they are tried.
-const PRESSES: [&str; 8] = ["click", "press", "activate", "toggle", "jump", "open", "select", "expand or contract"];
+const PRESSES: [&str; 8] = [
+	"click",
+	"press",
+	"activate",
+	"toggle",
+	"jump",
+	"open",
+	"select",
+	"expand or contract",
+];
 
 /// Refuses what a person at the computer would notice, unless the caller accepts it.
 fn need_may_disturb(request: &Request, what: &str) -> Result<(), Failure> {
 	if request.may_disturb {
 		return Ok(());
 	}
-	let message = format!("{what} needs the computer's own mouse or keyboard, which the person there notices. Say mayDisturb: true if that is all right.");
+	let message = format!(
+		"{what} needs the computer's own mouse or keyboard, which the person there notices. Say mayDisturb: true if that is all right."
+	);
 	Err(failure("may_disturb", message))
 }
 
@@ -45,7 +56,9 @@ pub fn press(reader: &mut Reader, request: &Request) -> Result<Answer, Failure> 
 	}
 	if request.context_menu {
 		need_may_disturb(request, &format!("The context menu of {}", item.words()))?;
-		return guarded(reader, &target, request, |reader| context_menu(reader, &target, request, &item));
+		return guarded(reader, &target, request, |reader| {
+			context_menu(reader, &target, request, &item)
+		});
 	}
 	press_item(reader, request, &target, item)
 }
@@ -82,14 +95,22 @@ fn press_item(reader: &mut Reader, request: &Request, target: &Target, item: Ele
 
 /// The items of a menu as an answer lists them.
 fn menu_rows(items: &[Element]) -> Value {
-	json!(items
-		.iter()
-		.map(|item| json!({ "item": item.label, "disabled": item.is("disabled") }))
-		.collect::<Vec<_>>())
+	json!(
+		items
+			.iter()
+			.map(|item| json!({ "item": item.label, "disabled": item.is("disabled") }))
+			.collect::<Vec<_>>()
+	)
 }
 
 /// Takes the item `choice` names of what `opener` opens (`Font > Bold` goes deeper); answers its label, as deep as it went.
-fn choose(reader: &mut Reader, target: &Target, opener: &Element, items: &[Element], choice: &str) -> Result<String, Failure> {
+fn choose(
+	reader: &mut Reader,
+	target: &Target,
+	opener: &Element,
+	items: &[Element],
+	choice: &str,
+) -> Result<String, Failure> {
 	let (first, rest) = choice
 		.split_once('>')
 		.map_or((choice.trim(), None), |(first, rest)| (first.trim(), Some(rest.trim())));
@@ -120,7 +141,11 @@ fn choose(reader: &mut Reader, target: &Target, opener: &Element, items: &[Eleme
 	}
 	if let Some(rest) = rest {
 		let deeper = reader.items(&item, target);
-		return Ok(format!("{} > {}", item.label, choose(reader, target, &item, &deeper, rest)?));
+		return Ok(format!(
+			"{} > {}",
+			item.label,
+			choose(reader, target, &item, &deeper, rest)?
+		));
 	}
 	go_on(target)?;
 	// A pop-up button takes its choice as a selection: its list never opens.
@@ -184,7 +209,9 @@ fn perform(item: &Element, target: &Target) -> Result<&'static str, Failure> {
 	if matches!(item.role, "Row" | "Cell")
 		&& let Some(list) = atspi::parent(&bus, &item.node)
 		&& let Some(index) = atspi::index_in_parent(&bus, &item.node)
-		&& atspi::interfaces(&bus, &list).iter().any(|name| name == atspi::SELECTION)
+		&& atspi::interfaces(&bus, &list)
+			.iter()
+			.any(|name| name == atspi::SELECTION)
 		&& atspi::select_child(&bus, &list, index).map_err(atspi::broke)?
 	{
 		return Ok("selected");
@@ -196,7 +223,7 @@ fn perform(item: &Element, target: &Target) -> Result<&'static str, Failure> {
 /// Opens an element's context menu with the computer's own mouse, takes `choose` of it or lists it, and closes it.
 fn context_menu(reader: &mut Reader, target: &Target, request: &Request, item: &Element) -> Result<Fields, Failure> {
 	let x = x()?;
-	let opened = with_own_input(&x, target, |x| {
+	let opened = with_own_input(&x, |x| {
 		click_at(x, target.window.screen(item.frame.middle()), 3, 1)?;
 		Ok(wait_for_menu(x, target, Duration::from_secs(2)))
 	})?;
@@ -268,9 +295,9 @@ fn close_menus(x: &X, target: &Target) -> Result<(), Failure> {
 	Ok(())
 }
 
-/// Runs `act` with the computer's own mouse and keyboard on the target's window: in a pause of the person's input, with
-/// the window brought to the front for it where it is not, and the pointer and the window in front put back after.
-fn with_own_input<T>(x: &X, target: &Target, act: impl FnOnce(&X) -> Result<T, Failure>) -> Result<T, Failure> {
+/// Runs `act` with the computer's own mouse and keyboard: in a pause of the person's input, with the pointer and the
+/// window in front put back after.
+fn with_own_input<T>(x: &X, act: impl FnOnce(&X) -> Result<T, Failure>) -> Result<T, Failure> {
 	turn::go_on()?;
 	system::need_desktop()?;
 	need_pause()?;
@@ -282,7 +309,7 @@ fn with_own_input<T>(x: &X, target: &Target, act: impl FnOnce(&X) -> Result<T, F
 		person::sent();
 	}
 	x.sync();
-	if x.active() != before.front_window() {
+	if Surroundings::now().is_ok_and(|now| before.moved(&now)) {
 		give_back(&before);
 	}
 	result
@@ -330,7 +357,10 @@ pub fn type_text(reader: &mut Reader, request: &Request) -> Result<Answer, Failu
 		return Err(failure("disabled", format!("{} is disabled", item.words())));
 	}
 	if !item.offers.editable {
-		let message = format!("{} takes no text in the background: it offers no editable text", item.words());
+		let message = format!(
+			"{} takes no text in the background: it offers no editable text",
+			item.words()
+		);
 		return Err(failure("not_typed", message).with(fields(json!({ "typed": 0 }))));
 	}
 	guarded(reader, &target, request, |reader| {
@@ -352,7 +382,9 @@ pub fn type_text(reader: &mut Reader, request: &Request) -> Result<Answer, Failu
 		let after = reader.single(&item.node, &target.window);
 		let arrived = arrived(before.as_ref(), after.as_ref(), &text, request.replace);
 		let described = after.as_ref().map(|after| reader.fields(after, target.app.pid));
-		Ok(fields(json!({ "did": "typed", "element": described, "arrived": arrived, "typed": text.chars().count() })))
+		Ok(fields(
+			json!({ "did": "typed", "element": described, "arrived": arrived, "typed": text.chars().count() }),
+		))
 	})
 }
 
@@ -370,7 +402,11 @@ fn arrived(before: Option<&Element>, after: Option<&Element>, text: &str, replac
 			None => "unknown",
 		};
 	}
-	let fits = if replace { after.value == text } else { after.value.contains(text) };
+	let fits = if replace {
+		after.value == text
+	} else {
+		after.value.contains(text)
+	};
 	if fits {
 		"yes"
 	} else if before.is_none_or(|before| before.value != after.value) {
@@ -410,16 +446,9 @@ pub fn key(reader: &mut Reader, request: &Request) -> Result<Answer, Failure> {
 			Ok(after_keys(reader, &target, named.as_ref(), name))
 		});
 	}
+	// What is named takes the key itself: a field has a caret of its own, a button is pressed, whatever has the focus.
 	let item = match named {
-		Some(item) if item.is("focused") => item,
-		Some(item) => {
-			let message = format!(
-				"{} does not have the keyboard's focus in its window: a key would act on something else. Press it, type \
-				 into it, or say mayDisturb: true to bring the window to the front and give it the focus for the key.",
-				item.words()
-			);
-			return Err(failure("no_focus", message));
-		}
+		Some(item) => item,
 		None => reader.focused(&target).ok_or_else(|| {
 			let message = format!(
 				"Nothing in this window of {} has the keyboard's focus: name what the key is for, or say mayDisturb: true.",
@@ -481,8 +510,12 @@ fn background_key(target: &Target, chord: Chord, name: &str, item: &Element) -> 
 	match (chord.symbol, character) {
 		// Return in a field of one line is what it does with it: GTK and Qt call that its action.
 		(0xff0d, _) if plain && !multi_line => {
+			// Apps may give the names in the person's language: GTK says "Activate".
 			let actions = atspi::actions(&bus, &item.node);
-			let index = actions.iter().position(|action| action == "activate").ok_or_else(needs_keyboard)?;
+			let index = actions
+				.iter()
+				.position(|action| action.eq_ignore_ascii_case("activate"))
+				.ok_or_else(needs_keyboard)?;
 			edit(atspi::do_action(&bus, &item.node, index as i32))
 		}
 		(0xff0d, _) if plain => {
@@ -580,7 +613,7 @@ fn own_keys(
 	if shift != 0 && !chord.with.shift {
 		held.extend(x.key_for(0xffe1).map(|(code, _)| code));
 	}
-	with_own_input(x, target, |x| {
+	with_own_input(x, |x| {
 		bring_to_front(x, target)?;
 		if let Some(item) = named {
 			let bus = atspi::bus()?;
@@ -633,7 +666,10 @@ fn place(reader: &mut Reader, request: &Request, target: &Target) -> Result<((f6
 	if request.names_element() {
 		let item = reader.find(request, target, &USABLE_ROLES)?;
 		if item.offscreen || item.frame.is_empty() {
-			return Err(failure("not_on_screen", format!("{} is not on the screen", item.words())));
+			return Err(failure(
+				"not_on_screen",
+				format!("{} is not on the screen", item.words()),
+			));
 		}
 		return Ok((item.frame.middle(), Some(item)));
 	}
@@ -657,12 +693,17 @@ pub fn click(reader: &mut Reader, request: &Request) -> Result<Answer, Failure> 
 		None | Some("left") => 1,
 		Some("middle") => 2,
 		Some("right") => 3,
-		Some(other) => return Err(failure("bad_request", format!("{other} is no button: left, right, middle"))),
+		Some(other) => {
+			return Err(failure(
+				"bad_request",
+				format!("{other} is no button: left, right, middle"),
+			));
+		}
 	};
 	let count = request.count.unwrap_or(1).clamp(1, 3);
 	let x = x()?;
 	guarded(reader, &target, request, |reader| {
-		with_own_input(&x, &target, |x| click_at(x, target.window.screen(point), button, count))?;
+		with_own_input(&x, |x| click_at(x, target.window.screen(point), button, count))?;
 		let mut did = fields(json!({ "did": "clicked" }));
 		if let Some(item) = item {
 			did.insert("element".into(), json!(reader.fields(&item, target.app.pid)));
@@ -679,10 +720,26 @@ pub fn scroll(reader: &mut Reader, request: &Request) -> Result<Answer, Failure>
 	}
 	let target = target(request)?;
 	let area = if request.names_element() {
-		Some(reader.find(request, &target, &["ScrollArea", "List", "Table", "Outline", "TextArea", "WebArea", "Row", "Cell"])?)
+		Some(reader.find(
+			request,
+			&target,
+			&[
+				"ScrollArea",
+				"List",
+				"Table",
+				"Outline",
+				"TextArea",
+				"WebArea",
+				"Row",
+				"Cell",
+			],
+		)?)
 	} else if let (Some(x), Some(y)) = (request.x, request.y) {
 		reader.at(&target, (x, y), |item| {
-			matches!(item.role, "ScrollArea" | "List" | "Table" | "Outline" | "TextArea" | "WebArea")
+			matches!(
+				item.role,
+				"ScrollArea" | "List" | "Table" | "Outline" | "TextArea" | "WebArea"
+			)
 		})
 	} else {
 		None
@@ -706,7 +763,7 @@ pub fn scroll(reader: &mut Reader, request: &Request) -> Result<Answer, Failure>
 			.or(request.x.zip(request.y))
 			.unwrap_or(target.window.whole().middle());
 		return guarded(reader, &target, request, |_| {
-			with_own_input(&x, &target, |x| wheel(x, target.window.screen(middle), dx, dy))?;
+			with_own_input(&x, |x| wheel(x, target.window.screen(middle), dx, dy))?;
 			Ok(fields(json!({ "did": "scrolled with the wheel" })))
 		});
 	}
@@ -715,7 +772,8 @@ pub fn scroll(reader: &mut Reader, request: &Request) -> Result<Answer, Failure>
 		for (bar, by) in [(vertical, dy), (horizontal, dx)] {
 			let Some(bar) = bar.filter(|_| by != 0.0) else { continue };
 			go_on(&target)?;
-			let now = atspi::value(&bus, &bar.node).ok_or_else(|| failure("no_action", "the scroll bar has no value"))?;
+			let now =
+				atspi::value(&bus, &bar.node).ok_or_else(|| failure("no_action", "the scroll bar has no value"))?;
 			let (least, most) = atspi::value_bounds(&bus, &bar.node).unwrap_or((f64::MIN, f64::MAX));
 			let to = (now + by).clamp(least, most);
 			atspi::set_value(&bus, &bar.node, to).map_err(atspi::broke)?;
@@ -787,7 +845,7 @@ pub fn close_menu(reader: &mut Reader, request: &Request) -> Result<Answer, Fail
 		return Ok(fields(json!({ "did": "nothing: no menu is open in a window of its own" })).into());
 	}
 	guarded(reader, &target, request, |_| {
-		with_own_input(&x, &target, |x| close_menus(x, &target))?;
+		with_own_input(&x, |x| close_menus(x, &target))?;
 		Ok(fields(json!({ "did": "closed the menu" })))
 	})
 }
@@ -821,14 +879,29 @@ mod tests {
 	#[test]
 	fn what_arrived_is_told() {
 		let empty = field("", None, false);
-		assert_eq!(arrived(Some(&empty), Some(&field("Tuan", None, false)), "Tuan", true), "yes");
-		assert_eq!(arrived(Some(&empty), Some(&field("TUAN", None, false)), "Tuan", true), "changed");
+		assert_eq!(
+			arrived(Some(&empty), Some(&field("Tuan", None, false)), "Tuan", true),
+			"yes"
+		);
+		assert_eq!(
+			arrived(Some(&empty), Some(&field("TUAN", None, false)), "Tuan", true),
+			"changed"
+		);
 		assert_eq!(arrived(Some(&empty), Some(&empty), "Tuan", false), "unknown");
 		assert_eq!(arrived(Some(&empty), None, "Tuan", false), "unknown");
 		let secret = field("", Some(2), true);
-		assert_eq!(arrived(Some(&secret), Some(&field("", Some(6), true)), "abcd", false), "yes");
-		assert_eq!(arrived(Some(&secret), Some(&field("", Some(3), true)), "abcd", false), "changed");
-		assert_eq!(arrived(Some(&secret), Some(&field("", Some(4), true)), "abcd", true), "yes");
+		assert_eq!(
+			arrived(Some(&secret), Some(&field("", Some(6), true)), "abcd", false),
+			"yes"
+		);
+		assert_eq!(
+			arrived(Some(&secret), Some(&field("", Some(3), true)), "abcd", false),
+			"changed"
+		);
+		assert_eq!(
+			arrived(Some(&secret), Some(&field("", Some(4), true)), "abcd", true),
+			"yes"
+		);
 	}
 
 	#[test]

@@ -77,7 +77,8 @@ pub fn permissions() -> Result<Fields, Failure> {
 	if let Found::Here(desktop) = desktop::find()
 		&& atspi::enabled(&desktop) == Some(false)
 	{
-		atspi::enable(&desktop).map_err(|error| failure("failed", format!("accessibility can't be turned on: {error}")))?;
+		atspi::enable(&desktop)
+			.map_err(|error| failure("failed", format!("accessibility can't be turned on: {error}")))?;
 	}
 	Ok(status())
 }
@@ -133,7 +134,9 @@ fn session_locked() -> Option<bool> {
 			path: path.as_str().to_owned(),
 		};
 		let get = |name: &str| atspi::property(&bus, &session, "org.freedesktop.login1.Session", name).ok();
-		let kind = get("Type").and_then(|value| String::try_from(value).ok()).unwrap_or_default();
+		let kind = get("Type")
+			.and_then(|value| String::try_from(value).ok())
+			.unwrap_or_default();
 		if !matches!(kind.as_str(), "x11" | "wayland" | "mir") {
 			continue;
 		}

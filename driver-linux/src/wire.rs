@@ -25,7 +25,8 @@ pub const DRIVER: &str = "driver-linux-v1";
 /// What `system` says in the first message and in `status`.
 pub const SYSTEM: &str = "linux";
 
-/// The kinds of messages.
+/// The kinds of messages. Those of the live view are not sent on Linux yet.
+#[allow(dead_code)]
 pub mod kind {
 	pub const HELLO: u8 = 1;
 	pub const REQUEST: u8 = 2;
@@ -196,7 +197,6 @@ impl Failure {
 	}
 }
 
-
 struct Message {
 	kind: u8,
 	id: u32,
@@ -253,7 +253,8 @@ impl Output {
 		self.send(kind, id, Value::Object(fields).to_string().into_bytes());
 	}
 
-	/// Drops the pictures of stream `id` that wait, and returns once none is on its way any more.
+	/// Drops the pictures of stream `id` that wait, and returns once none is on its way any more. For the live view.
+	#[cfg_attr(not(test), allow(dead_code))]
 	pub fn forget(&self, id: u32) {
 		let picture = |message: &Message| matches!(message.kind, kind::VIDEO | kind::STILL) && message.id == id;
 		let mut messages = self.0.messages.lock().unwrap();

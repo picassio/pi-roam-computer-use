@@ -200,7 +200,10 @@ mod tests {
 	use super::*;
 
 	fn environment(pairs: &[(&str, &str)]) -> Environment {
-		pairs.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()
+		pairs
+			.iter()
+			.map(|(name, value)| (name.to_string(), value.to_string()))
+			.collect()
 	}
 
 	#[test]

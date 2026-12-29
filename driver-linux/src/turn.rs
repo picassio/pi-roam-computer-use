@@ -37,12 +37,14 @@ thread_local! {
 	static OWN: Cell<Work> = const { Cell::new(Work { thread: 0, request: None }) };
 }
 
-/// What this thread works for now.
+/// What this thread works for now. (The Windows driver's helper threads use it; this copy keeps it to stay the same.)
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn work() -> Work {
 	OWN.get()
 }
 
 /// Makes this thread work for `work` too: it is over with it, whatever runs then.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn join(work: Work) {
 	OWN.set(work);
 }

@@ -11,26 +11,7 @@ pub struct Modifiers {
 	pub super_key: bool,
 }
 
-/// X's masks of the modifiers in a key event's state.
-pub const SHIFT: u16 = 1;
-pub const CONTROL: u16 = 4;
-pub const ALT: u16 = 8;
-pub const SUPER: u16 = 64;
-
 impl Modifiers {
-	/// The state of a key event with these held.
-	pub fn state(self) -> u16 {
-		[
-			(self.shift, SHIFT),
-			(self.ctrl, CONTROL),
-			(self.alt, ALT),
-			(self.super_key, SUPER),
-		]
-		.into_iter()
-		.filter_map(|(held, mask)| held.then_some(mask))
-		.sum()
-	}
-
 	/// The key symbols of the keys to hold, left ones.
 	pub fn symbols(self) -> Vec<u32> {
 		[
@@ -132,7 +113,11 @@ pub fn chord(text: &str) -> Result<Chord, Failure> {
 	let mut characters = name.chars();
 	if let (Some(character), None) = (characters.next(), characters.next()) {
 		// A letter with ctrl is the same key whatever its case; with shift its capital.
-		let character = if with.ctrl || with.alt { character.to_ascii_lowercase() } else { character };
+		let character = if with.ctrl || with.alt {
+			character.to_ascii_lowercase()
+		} else {
+			character
+		};
 		return Ok(Chord {
 			symbol: symbol_of(character),
 			with,
@@ -154,9 +139,9 @@ mod tests {
 		let save = chord("ctrl+shift+S").unwrap();
 		assert_eq!(save.symbol, u32::from('s'));
 		assert!(save.with.ctrl && save.with.shift && !save.with.alt);
-		assert_eq!(save.with.state(), SHIFT | CONTROL);
+		assert_eq!(save.with.symbols(), [0xffe3, 0xffe1]);
 		assert_eq!(chord("Return").unwrap().symbol, 0xff0d);
-		assert_eq!(chord("cmd+a").unwrap().with.state(), CONTROL);
+		assert!(chord("cmd+a").unwrap().with.ctrl);
 		assert_eq!(chord("ctrl++").unwrap().symbol, u32::from('+'));
 		assert_eq!(chord("A").unwrap().symbol, u32::from('A'));
 		assert_eq!(chord("é").unwrap().symbol, 0xe9);

@@ -27,6 +27,11 @@ def named(widget, name):
 
 window = Gtk.Window(title=title)
 window.set_default_size(420, 520)
+if title == "Front":
+    # Red all over: a picture of a window it covers shows none of it.
+    css = Gtk.CssProvider()
+    css.load_from_data(b"window, window * { background: #ff0000; }")
+    Gtk.StyleContext.add_provider_for_screen(window.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 window.connect("destroy", Gtk.main_quit)
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
 box.set_border_width(8)

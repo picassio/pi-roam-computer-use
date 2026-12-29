@@ -84,10 +84,10 @@ fn no_view() -> Failure {
 fn at_once(id: u32, request: &Request, output: &Output) -> bool {
 	match request.r#do.as_str() {
 		"cancel" => {
-			for taken in request.request {
-				if turn::take_back(taken) {
-					output.send_fields(kind::FAILURE, taken, turn::stopped().fields());
-				}
+			if let Some(taken) = request.request
+				&& turn::take_back(taken)
+			{
+				output.send_fields(kind::FAILURE, taken, turn::stopped().fields());
 			}
 			reply(output, id, Ok(wire::Fields::new().into()));
 		}
@@ -236,7 +236,9 @@ fn unless_locked(answer: Result<Answer, Failure>) -> Result<Answer, Failure> {
 			.as_ref()
 			.err()
 			.and_then(|failure| failure.more.get("typed").cloned());
-		let locked = system::need_desktop().err().unwrap_or_else(|| failure("locked", "the screen is locked"));
+		let locked = system::need_desktop()
+			.err()
+			.unwrap_or_else(|| failure("locked", "the screen is locked"));
 		return Err(locked.with(typed.map(|typed| ("typed".to_owned(), typed)).into_iter().collect()));
 	}
 	answer
@@ -332,7 +334,16 @@ mod tests {
 		for asked in ["apps", "tree", "screenshot", "status", "permissions", "ping"] {
 			assert!(!refused_while_locked(asked), "{asked} is refused while locked");
 		}
-		for asked in ["press", "type", "key", "click", "scroll", "close_menu", "view", "anything else"] {
+		for asked in [
+			"press",
+			"type",
+			"key",
+			"click",
+			"scroll",
+			"close_menu",
+			"view",
+			"anything else",
+		] {
 			assert!(refused_while_locked(asked), "{asked} is answered while locked");
 		}
 		assert_eq!(while_locked("tree"), WhileLocked::Read);
@@ -343,9 +354,15 @@ mod tests {
 	fn what_was_read_while_locked_says_so() {
 		let read = || Ok(Answer::from(wire::fields(serde_json::json!({ "elements": [] }))));
 		let fields = |answer: Result<Answer, Failure>| answer.map(|answer| answer.fields).unwrap();
-		assert_eq!(fields(marked(read(), true)).get("locked"), Some(&serde_json::json!(true)));
+		assert_eq!(
+			fields(marked(read(), true)).get("locked"),
+			Some(&serde_json::json!(true))
+		);
 		assert_eq!(fields(marked(read(), false)).get("locked"), None);
-		let refused = marked(Err(failure("failed", "no picture")), true).err().unwrap().fields();
+		let refused = marked(Err(failure("failed", "no picture")), true)
+			.err()
+			.unwrap()
+			.fields();
 		assert_eq!(refused.get("locked"), Some(&serde_json::json!(true)));
 		assert_eq!(refused.get("code"), Some(&serde_json::json!("failed")));
 	}

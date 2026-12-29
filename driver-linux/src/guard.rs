@@ -18,8 +18,9 @@ pub struct Surroundings {
 	/// The app in front and its window; none where the window manager does not say.
 	front: Option<u32>,
 	front_window: Option<u32>,
-	/// Who gets what is typed.
+	/// Who gets what is typed, and where the server has the focus.
 	keyboard: Option<u32>,
+	focus: Option<u32>,
 	pointer: (i32, i32),
 	/// The apps' windows, the front one first, with their processes.
 	order: Vec<(u32, u32)>,
@@ -30,9 +31,12 @@ impl Surroundings {
 		let x = x()?;
 		let front_window = x.active();
 		Ok(Surroundings {
-			front: front_window.and_then(|window| x.pid(window)).or_else(|| front_process(&x)),
+			front: front_window
+				.and_then(|window| x.pid(window))
+				.or_else(|| front_process(&x)),
 			front_window,
 			keyboard: x.focused().and_then(|window| x.pid(window)),
+			focus: x.focus(),
 			pointer: x.pointer().map(|(at, _, _)| at).unwrap_or_default(),
 			order: windows(&x)
 				.into_iter()
@@ -42,9 +46,9 @@ impl Surroundings {
 		})
 	}
 
-	/// The window that was in front.
-	pub fn front_window(&self) -> Option<u32> {
-		self.front_window
+	/// Whether another window is in front now, or the focus is elsewhere.
+	pub fn moved(&self, now: &Surroundings) -> bool {
+		self.front_window != now.front_window || self.focus != now.focus
 	}
 
 	fn fields(&self, target: &Target) -> Value {
@@ -110,9 +114,8 @@ fn is_in_use(x: &X, app: &App) -> bool {
 
 /// Whether someone holds a mouse button over the target's window: a window behind may be dragged onto.
 fn is_dragged(x: &X, target: &Target) -> bool {
-	x.pointer().is_some_and(|(_, held, under)| {
-		held && under != 0 && x.client_of(under) == Some(target.window.xid)
-	})
+	x.pointer()
+		.is_some_and(|(_, held, under)| held && under != 0 && x.client_of(under) == Some(target.window.xid))
 }
 
 fn dragging(target: &Target) -> Failure {
@@ -234,11 +237,12 @@ fn check(
 	Ok(())
 }
 
-/// Brings the window that was in front there again; answers whether it is.
+/// Brings the window that was in front there again, or without a window manager the focus where it was; answers whether
+/// it is.
 pub fn give_back(before: &Surroundings) -> bool {
 	let Ok(x) = x() else { return false };
 	let Some(window) = before.front_window else {
-		return false;
+		return before.focus.is_some_and(|focus| x.set_focus(focus).is_ok() && x.focus() == Some(focus));
 	};
 	if x.activate(window).is_err() {
 		return false;
@@ -328,6 +332,7 @@ mod tests {
 			front: order.first().map(|(_, pid)| *pid),
 			front_window: order.first().map(|(window, _)| *window),
 			keyboard: None,
+			focus: None,
 			pointer: (0, 0),
 			order: order.to_vec(),
 		}

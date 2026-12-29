@@ -313,7 +313,10 @@ fn read(bus: &Connection, node: &Node, window: &Window, shown_only: bool) -> Opt
 	};
 	add(!raw.has(state::SENSITIVE) || !raw.has(state::ENABLED), "disabled");
 	add(raw.has(state::FOCUSED), "focused");
-	add(raw.has(state::SELECTED) && matches!(role, "Row" | "Cell" | "Tab" | "MenuItem"), "selected");
+	add(
+		raw.has(state::SELECTED) && matches!(role, "Row" | "Cell" | "Tab" | "MenuItem"),
+		"selected",
+	);
 	add(raw.has(state::EXPANDED), "expanded");
 	add(raw.has(state::EXPANDABLE) && !raw.has(state::EXPANDED), "collapsed");
 	add(password, "password");
@@ -338,7 +341,14 @@ fn read_item(bus: &Connection, node: &Node, window: &Window) -> Option<Element> 
 }
 
 /// What an element holds: its text, its number, or whether it is checked; a password only by its length.
-fn value(bus: &Connection, node: &Node, role: &str, raw: States, offers: Offers, password: bool) -> (String, Option<usize>) {
+fn value(
+	bus: &Connection,
+	node: &Node,
+	role: &str,
+	raw: States,
+	offers: Offers,
+	password: bool,
+) -> (String, Option<usize>) {
 	if password {
 		let length = atspi::text(bus, node, 0).map(|(_, length)| length);
 		return (String::new(), length);
@@ -360,14 +370,18 @@ fn value(bus: &Connection, node: &Node, role: &str, raw: States, offers: Offers,
 			bus: bus_name,
 			path: path.as_str().to_owned(),
 		});
-		if let Some(name) = chosen.map(|chosen| atspi::name(bus, &chosen)).filter(|name| !name.is_empty()) {
+		if let Some(name) = chosen
+			.map(|chosen| atspi::name(bus, &chosen))
+			.filter(|name| !name.is_empty())
+		{
 			return (name, None);
 		}
 	}
-	if offers.text && (TEXT_ROLES.contains(&role) || role == "StaticText") {
-		if let Some((text, length)) = atspi::text(bus, node, 20_000) {
-			return (text, (length > 20_000).then_some(length));
-		}
+	if offers.text
+		&& (TEXT_ROLES.contains(&role) || role == "StaticText")
+		&& let Some((text, length)) = atspi::text(bus, node, 20_000)
+	{
+		return (text, (length > 20_000).then_some(length));
 	}
 	if offers.value
 		&& let Some(number) = atspi::value(bus, node)
@@ -458,11 +472,6 @@ impl Reader {
 		fields
 	}
 
-	/// The reference an answer gives `item`.
-	pub fn reference(&mut self, item: &Element, pid: u32) -> String {
-		self.references.of(&item.node, pid)
-	}
-
 	/// What has the keyboard's focus in a window. An app tells it only of a window that has the keyboard itself.
 	pub fn focused(&mut self, target: &Target) -> Option<Element> {
 		self.read(target, true)
@@ -486,7 +495,7 @@ impl Reader {
 	pub fn single(&self, node: &Node, window: &Window) -> Option<Element> {
 		let bus = atspi::bus().ok()?;
 		let item = read(&bus, node, window, false)?;
-		(!item.raw.has(6)).then_some(item)
+		(!item.raw.has(state::DEFUNCT)).then_some(item)
 	}
 
 	/// The smallest element at a point of the window that `fits`.
@@ -499,25 +508,6 @@ impl Reader {
 			.filter(|item| fits(item))
 			.min_by(|a, b| size(a).total_cmp(&size(b)))
 			.cloned()
-	}
-
-	/// What is in `item`, shown or not.
-	pub fn inside(&self, item: &Element, target: &Target) -> Vec<Element> {
-		let Ok(bus) = atspi::bus() else {
-			return Vec::new();
-		};
-		let mut walker = Walker {
-			bus: &bus,
-			window: &target.window,
-			visible: None,
-			deadline: Instant::now() + MOST_TIME,
-			walk: Walk::default(),
-			visited: HashSet::new(),
-		};
-		for child in atspi::children(&bus, &item.node).unwrap_or_default() {
-			walker.visit(&child, 1, &item.label);
-		}
-		walker.walk.found
 	}
 
 	/// The items of the menu `item` opens, or of the menu it is: its own, not those of the menus they open in turn.
@@ -541,21 +531,6 @@ impl Reader {
 		found
 	}
 
-	/// The toolkit the target's app is made with: `GTK`, `Qt`, `Gecko`; empty where it does not say.
-	pub fn toolkit(&self, target: &Target) -> String {
-		let (Ok(bus), Ok(window)) = (atspi::bus(), self.window_node(target)) else {
-			return String::new();
-		};
-		let app: Option<(String, zbus::zvariant::OwnedObjectPath)> =
-			atspi::call(&bus, &window, atspi::ACCESSIBLE, "GetApplication", &()).ok();
-		app.map(|(bus_name, path)| Node {
-			bus: bus_name,
-			path: path.as_str().to_owned(),
-		})
-		.map(|app| atspi::text_property(&bus, &app, "org.a11y.atspi.Application", "ToolkitName"))
-		.unwrap_or_default()
-	}
-
 	/// The element of the app's accessibility that is the target's window.
 	pub fn window_node(&self, target: &Target) -> Result<Node, Failure> {
 		let bus = atspi::bus()?;
@@ -575,7 +550,10 @@ impl Reader {
 		}
 		let window = &target.window;
 		let mut best: Option<(i64, Node)> = None;
-		for top in own.iter().flat_map(|app| atspi::children(&bus, app).unwrap_or_default()) {
+		for top in own
+			.iter()
+			.flat_map(|app| atspi::children(&bus, app).unwrap_or_default())
+		{
 			let kind = atspi::role_name(&bus, &top).unwrap_or_default();
 			if !matches!(role(&kind, States::default(), "", &Vec::new), "Window") {
 				continue;
@@ -596,12 +574,14 @@ impl Reader {
 				best = Some((score, top));
 			}
 		}
-		best.filter(|(score, _)| *score < 20_000).map(|(_, node)| node).ok_or_else(|| {
-			failure(
-				"no_window",
-				format!("{name} shows no accessibility for its window \"{}\"", window.title),
-			)
-		})
+		best.filter(|(score, _)| *score < 20_000)
+			.map(|(_, node)| node)
+			.ok_or_else(|| {
+				failure(
+					"no_window",
+					format!("{name} shows no accessibility for its window \"{}\"", window.title),
+				)
+			})
 	}
 
 	/// The open menus of the target's app that are windows of their own: a context menu, a pop-up's list.
